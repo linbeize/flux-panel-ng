@@ -11,9 +11,10 @@ import {
   LayoutDashboard,
   LogOut,
   Megaphone,
+  Palette,
   Route,
   Server,
-  Shield,
+  Settings,
   Users,
 } from 'lucide-react';
 import { apiFetch, clearToken, getToken } from './api';
@@ -239,39 +240,9 @@ export const App: React.FC = () => {
           )}
         </div>
 
-        {/* Sidebar Footer: 4-Skin Switcher & User */}
-        <div className="af-sidebar-divider p-3 space-y-3 shrink-0">
-          <div className="space-y-1.5 px-0.5">
-            <div className="text-[11px] opacity-60 px-0.5">界面风格</div>
-            <div className="grid grid-cols-2 gap-1.5">
-              {SKINS.map((s) => {
-                const active = skin === s.id;
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => selectSkin(s.id)}
-                    className="flex items-center gap-1.5 px-2 py-1.5 text-[11px] font-medium cursor-pointer transition border text-left"
-                    style={{
-                      borderRadius: 'var(--radius-sm)',
-                      borderColor: active ? 'var(--signal)' : 'var(--rail-border)',
-                      background: active ? 'var(--rail-active-bg)' : 'transparent',
-                      color: active ? 'var(--rail-active-text)' : 'var(--rail-text)',
-                      fontWeight: active ? 640 : 500,
-                    }}
-                  >
-                    <span
-                      className="w-2 h-2 rounded-full shrink-0"
-                      style={{ background: s.dot }}
-                    />
-                    <span className="truncate">{s.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between gap-2 px-0.5 pt-1">
+        {/* Sidebar Footer: User & Settings */}
+        <div className="af-sidebar-divider p-3 shrink-0">
+          <div className="flex items-center justify-between gap-2 px-0.5">
             <div className="flex items-center gap-2.5 min-w-0">
               <div
                 className="w-7 h-7 shrink-0 flex items-center justify-center mono text-xs font-bold uppercase"
@@ -294,10 +265,10 @@ export const App: React.FC = () => {
             <div className="flex items-center gap-0.5 shrink-0">
               <button
                 onClick={() => setSecOpen(true)}
-                title="账号安全"
+                title="用户设置"
                 className="w-7 h-7 flex items-center justify-center rounded-[4px] opacity-75 hover:opacity-100 hover:bg-black/10 transition cursor-pointer"
               >
-                <Shield className="h-3.5 w-3.5" />
+                <Settings className="h-3.5 w-3.5" />
               </button>
               <button
                 onClick={handleLogout}
@@ -335,9 +306,62 @@ export const App: React.FC = () => {
         {tab === 'limits' && isAdmin && <SpeedLimitsPage topbar={sharedTopbarProps} />}
       </div>
 
-      {/* Account Security Modal */}
-      <Modal open={secOpen} title="账号安全" onClose={() => setSecOpen(false)}>
+      {/* User Settings Modal */}
+      <Modal open={secOpen} title="用户设置" onClose={() => setSecOpen(false)}>
         <div className="space-y-4">
+          <div className="af-card p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div
+                  className="w-9 h-9 flex items-center justify-center border rounded-[2px]"
+                  style={{ borderColor: 'var(--border)', background: 'var(--bg-soft)' }}
+                >
+                  <Palette className="h-4 w-4" style={{ color: 'var(--text-dim)' }} />
+                </div>
+                <div>
+                  <div className="text-[13px] font-semibold">界面风格</div>
+                  <div className="text-[11.5px]" style={{ color: 'var(--text-faint)' }}>
+                    选择控制面板主题配色与亮暗模式
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="af-btn af-btn-outline af-btn-sm"
+              >
+                {theme === 'dark' ? '切换浅色' : '切换深色'}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-3 border-t" style={{ borderColor: 'var(--border-soft)' }}>
+              {SKINS.map((s) => {
+                const active = skin === s.id;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => selectSkin(s.id)}
+                    className="flex items-center gap-2 px-3 py-2 text-[12px] font-medium cursor-pointer transition border text-left"
+                    style={{
+                      borderRadius: 'var(--radius-sm)',
+                      borderColor: active ? 'var(--signal)' : 'var(--border)',
+                      background: active ? 'var(--bg-soft)' : 'transparent',
+                      color: 'var(--text)',
+                      fontWeight: active ? 640 : 500,
+                    }}
+                  >
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ background: s.dot }}
+                    />
+                    <span className="truncate">{s.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="af-card p-4">
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-3">
