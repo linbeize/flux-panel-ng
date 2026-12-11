@@ -19,6 +19,19 @@ import {
 } from 'lucide-react';
 import { apiFetch, clearToken, getToken } from './api';
 import { Modal } from './components/Modal';
+const pageLoaders = [
+  () => import('./pages/AnnouncementsPage'),
+  () => import('./pages/DashboardPage'),
+  () => import('./pages/ForwardsPage'),
+  () => import('./pages/LogsPage'),
+  () => import('./pages/MonitorPage'),
+  () => import('./pages/NodesPage'),
+  () => import('./pages/SpeedLimitsPage'),
+  () => import('./pages/StatsPage'),
+  () => import('./pages/TraceroutePage'),
+  () => import('./pages/TunnelsPage'),
+  () => import('./pages/UsersPage'),
+];
 const AnnouncementsPage = lazy(() => import('./pages/AnnouncementsPage').then((m) => ({ default: m.AnnouncementsPage })));
 const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
 const ForwardsPage = lazy(() => import('./pages/ForwardsPage').then((m) => ({ default: m.ForwardsPage })));
@@ -117,6 +130,17 @@ export const App: React.FC = () => {
       .catch(() => clearToken())
       .finally(() => setChecking(false));
   }, []);
+
+  // Warm the page chunks once logged in so tab switches never wait on the network.
+  useEffect(() => {
+    if (!user) return;
+    const warm = () => pageLoaders.forEach((load) => void load().catch(() => {}));
+    const ric = (window as any).requestIdleCallback as ((cb: () => void) => number) | undefined;
+    const handle = ric ? ric(warm) : window.setTimeout(warm, 800);
+    return () => {
+      if (!ric) window.clearTimeout(handle);
+    };
+  }, [user]);
 
   const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
 

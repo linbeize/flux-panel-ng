@@ -18,7 +18,7 @@ export const Splash: React.FC<{ text?: string }> = ({ text = '正在加载控制
 );
 
 export const PageLoader: React.FC = () => (
-  <div className="flex-1 flex items-center justify-center py-24">
+  <div className="flex-1 flex items-center justify-center py-24 af-delayed">
     <Spinner size="lg" />
   </div>
 );
