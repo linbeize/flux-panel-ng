@@ -25,6 +25,7 @@ require (
 	github.com/puzpuzpuz/xsync/v4 v4.5.1 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/xtaci/kcp-go/v5 v5.7.12 // indirect
+	github.com/xtaci/smux v1.5.63 // indirect
 	github.com/xtaci/xlib-go v1.0.6 // indirect
 	golang.org/x/crypto v0.61.0 // indirect
 	golang.org/x/net v0.64.0 // indirect

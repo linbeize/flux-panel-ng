@@ -351,7 +351,7 @@ func TestUserspaceFECTunnelProbe(t *testing.T) {
 	if err != nil {
 		t.Fatalf("probe: %v", err)
 	}
-	if ms <= 0 || ms > 2000 {
+	if ms < 0 || ms > 2000 { // Windows clock granularity can read a sub-ms loopback RTT as 0
 		t.Fatalf("implausible RTT %.3f ms", ms)
 	}
 	if _, err := eng.ProbeTunnel(9999, time.Second); err == nil {

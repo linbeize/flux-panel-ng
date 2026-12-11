@@ -520,7 +520,7 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
               />
             </div>
           )}
-          <div className={`grid gap-3 ${selectedTunnel?.type === 2 ? 'grid-cols-2' : 'grid-cols-1'}`}>
+          <div className={`grid gap-3 ${selectedTunnel?.type === 2 && !selectedTunnel?.mux ? 'grid-cols-2' : 'grid-cols-1'}`}>
             <div>
               <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>
                 入口监听端口
@@ -536,7 +536,7 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
                 className="af-input mono tnum"
               />
             </div>
-            {selectedTunnel?.type === 2 && (
+            {selectedTunnel?.type === 2 && !selectedTunnel?.mux && (
               <div>
                 <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>
                   出口隧道端口 (0 自动分配)

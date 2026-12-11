@@ -16,6 +16,7 @@ import (
 	"io"
 	"math/big"
 	"net"
+	"reflect"
 	"os"
 	"strings"
 	"sync"
@@ -25,6 +26,7 @@ import (
 	"flux-panel-ng/internal/protocol"
 
 	"github.com/xtaci/kcp-go/v5"
+	"github.com/xtaci/smux"
 	"golang.org/x/time/rate"
 )
 
@@ -36,6 +38,7 @@ type UserspaceEngine struct {
 	tlsCert  tls.Certificate
 	certOnce sync.Once
 	certErr  error
+	pools    map[string]*muxPool // shared FEC mux session pools, keyed by tunnel exit + secret
 }
 
 type ruleRunner struct {
@@ -51,6 +54,12 @@ type ruleRunner struct {
 	limiter    *rate.Limiter
 	targets    []string
 	secretHash [32]byte
+
+	// mux mode (entry): shared session pool and the real destinations carried in stream headers
+	pool       *muxPool
+	poolKey    string
+	muxTargets []string
+	muxIndex   atomic.Uint64
 }
 
 // NewUserspaceEngine creates a pure-Go userspace forwarding engine.
@@ -102,22 +111,43 @@ func (e *UserspaceEngine) getTLSCert() (tls.Certificate, error) {
 // Apply starts or replaces a forwarding rule.
 func (e *UserspaceEngine) Apply(rule protocol.ForwardRule) error {
 	targets := splitTargets(rule.TargetAddr)
-	if len(targets) == 0 {
+	muxExit := rule.Mux && rule.Role == protocol.RoleExit
+	if len(targets) == 0 && !muxExit {
 		return fmt.Errorf("rule %d: empty target_addr", rule.ID)
+	}
+	var muxTargets []string
+	if rule.Mux {
+		if !rule.FECEnabled {
+			return fmt.Errorf("rule %d: mux requires a FEC tunnel", rule.ID)
+		}
+		if rule.Role == protocol.RoleEntry {
+			muxTargets = splitTargets(rule.MuxTarget)
+			if len(muxTargets) == 0 {
+				return fmt.Errorf("rule %d: mux entry has no mux_target", rule.ID)
+			}
+		}
 	}
 
 	e.mu.Lock()
 	if old, exists := e.runners[rule.ID]; exists {
+		if reflect.DeepEqual(old.rule, rule) {
+			// Unchanged rule (e.g. the panel re-syncing after a restart): keep the running
+			// listener and its live connections instead of resetting them.
+			e.mu.Unlock()
+			return nil
+		}
 		old.cancel()
 		old.wg.Wait()
+		e.releasePoolLocked(old)
 		delete(e.runners, rule.ID)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	rr := &ruleRunner{
-		rule:    rule,
-		cancel:  cancel,
-		targets: targets,
+		rule:       rule,
+		cancel:     cancel,
+		targets:    targets,
+		muxTargets: muxTargets,
 	}
 	if rule.TLSSecret != "" {
 		rr.secretHash = sha256.Sum256([]byte(rule.TLSSecret))
@@ -131,9 +161,14 @@ func (e *UserspaceEngine) Apply(rule protocol.ForwardRule) error {
 		rr.limiter = rate.NewLimiter(rate.Limit(bytesPerSec), burst)
 	}
 
+	if rule.Mux && rule.Role == protocol.RoleEntry {
+		rr.pool = e.acquirePoolLocked(rr)
+	}
+
 	if err := e.startRunner(ctx, rr); err != nil {
 		cancel()
 		rr.wg.Wait()
+		e.releasePoolLocked(rr)
 		e.mu.Unlock()
 		return err
 	}
@@ -154,6 +189,9 @@ func (e *UserspaceEngine) Delete(ruleID int64) error {
 	if exists {
 		rr.cancel()
 		rr.wg.Wait()
+		e.mu.Lock()
+		e.releasePoolLocked(rr)
+		e.mu.Unlock()
 	}
 	return nil
 }
@@ -178,6 +216,9 @@ func (e *UserspaceEngine) Sync(rules []protocol.ForwardRule) error {
 	for _, rr := range toStop {
 		rr.cancel()
 		rr.wg.Wait()
+		e.mu.Lock()
+		e.releasePoolLocked(rr)
+		e.mu.Unlock()
 	}
 
 	var firstErr error
@@ -382,6 +423,14 @@ func (e *UserspaceEngine) startTunnelExit(ctx context.Context, rr *ruleRunner, b
 			}
 			if sess, ok := conn.(*kcp.UDPSession); ok {
 				tuneKCPSession(sess)
+			}
+			if rr.rule.Mux {
+				rr.wg.Add(1)
+				go func(c net.Conn) {
+					defer rr.wg.Done()
+					e.serveMuxSession(ctx, rr, c)
+				}(conn)
+				continue
 			}
 			rr.wg.Add(1)
 			go func(c net.Conn) {
@@ -646,6 +695,9 @@ func (e *UserspaceEngine) serveUDP(ctx context.Context, rr *ruleRunner, pc net.P
 }
 
 func dialTunnelUpstream(ctx context.Context, target string, rr *ruleRunner, kind byte) (net.Conn, error) {
+	if rr.rule.Mux {
+		return rr.dialMux(kind)
+	}
 	if rr.rule.FECEnabled {
 		block, err := fecBlockCrypt(rr)
 		if err != nil {
@@ -728,8 +780,20 @@ func relayBidirectionalIdle(ctx context.Context, client, upstream net.Conn, inCo
 	var lastActive atomic.Int64
 	lastActive.Store(time.Now().UnixNano())
 
+	closeBoth := func() {
+		_ = client.Close()
+		_ = upstream.Close()
+	}
+	// With smux/KCP a half-closed relay could otherwise wait for the other side forever.
+	bounded := isMuxStream(client) || isMuxStream(upstream) || isKCPConn(client) || isKCPConn(upstream)
+	var graceTimer *time.Timer
+	var graceOnce sync.Once
+
 	copyStream := func(dst, src net.Conn, counter *atomic.Uint64) {
 		defer wg.Done()
+		if bounded {
+			defer graceOnce.Do(func() { graceTimer = time.AfterFunc(halfCloseGrace, closeBoth) })
+		}
 		buf := make([]byte, 32*1024)
 		for {
 			nr, rErr := src.Read(buf)
@@ -749,6 +813,8 @@ func relayBidirectionalIdle(ctx context.Context, client, upstream net.Conn, inCo
 			if rErr != nil {
 				if tcpDst, ok := dst.(*net.TCPConn); ok {
 					_ = tcpDst.CloseWrite()
+				} else if s, ok := dst.(*smux.Stream); ok {
+					_ = s.CloseWrite()
 				}
 				return
 			}
@@ -786,6 +852,9 @@ func relayBidirectionalIdle(ctx context.Context, client, upstream net.Conn, inCo
 	go copyStream(client, upstream, outCounter)
 	wg.Wait()
 	close(done)
+	if graceTimer != nil {
+		graceTimer.Stop()
+	}
 }
 
 func waitLimit(ctx context.Context, limiter *rate.Limiter, n int) error {
@@ -831,6 +900,13 @@ func (e *UserspaceEngine) ProbeTunnel(ruleID int64, timeout time.Duration) (floa
 	e.mu.Unlock()
 	if !ok {
 		return 0, fmt.Errorf("rule #%d is not running on this node", ruleID)
+	}
+	if rr.rule.Mux && rr.rule.Role == protocol.RoleEntry && rr.pool != nil {
+		s, err := rr.pool.pick()
+		if err != nil {
+			return 0, err
+		}
+		return muxProbe(s, timeout)
 	}
 	if rr.rule.TunnelType != protocol.TunnelTypeTLSTunnel || rr.rule.Role != protocol.RoleEntry || !rr.rule.FECEnabled || len(rr.targets) == 0 {
 		return 0, errors.New("rule is not a FEC tunnel entry")

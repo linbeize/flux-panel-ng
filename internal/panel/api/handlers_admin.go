@@ -284,6 +284,8 @@ func (s *Server) handleCreateTunnel(w http.ResponseWriter, r *http.Request) {
 		FECDataShards   int     `json:"fec_data_shards"`
 		FECParityShards int     `json:"fec_parity_shards"`
 		FECEncrypt      bool    `json:"fec_encrypt"`
+		Mux             bool    `json:"mux"`
+		OutPort         int     `json:"out_port"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid request body")
@@ -355,7 +357,12 @@ func (s *Server) handleCreateTunnel(w http.ResponseWriter, r *http.Request) {
 		FECDataShards:   req.FECDataShards,
 		FECParityShards: req.FECParityShards,
 		FECEncrypt:      req.FECEncrypt && req.FECEnabled && req.Type == protocol.TunnelTypeTLSTunnel,
+		Mux:             req.Mux,
 		Status:          db.StatusActive,
+	}
+	if err := s.svc.PrepareMuxTunnel(&tun, req.OutPort, 0); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
 	}
 	if err := s.gdb.Create(&tun).Error; err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -378,6 +385,7 @@ func (s *Server) handleUpdateTunnel(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "tunnel not found")
 		return
 	}
+	prev := tun
 	var req struct {
 		Name          string  `json:"name"`
 		Engine        string  `json:"engine"`
@@ -393,6 +401,8 @@ func (s *Server) handleUpdateTunnel(w http.ResponseWriter, r *http.Request) {
 		FECDataShards   *int    `json:"fec_data_shards"`
 		FECParityShards *int    `json:"fec_parity_shards"`
 		FECEncrypt      *bool   `json:"fec_encrypt"`
+		Mux             *bool   `json:"mux"`
+		OutPort         *int    `json:"out_port"`
 		Status          *int    `json:"status"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
@@ -442,6 +452,26 @@ func (s *Server) handleUpdateTunnel(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Status != nil {
 		tun.Status = *req.Status
+	}
+	if req.Mux != nil {
+		tun.Mux = *req.Mux
+	}
+	reqPort := 0
+	if req.OutPort != nil {
+		reqPort = *req.OutPort
+	}
+	if tun.Mux || prev.Mux {
+		var fwdCount int64
+		s.gdb.Model(&db.Forward{}).Where("tunnel_id = ?", tun.ID).Count(&fwdCount)
+		if fwdCount > 0 && (tun.Mux != prev.Mux || tun.InNodeID != prev.InNodeID || tun.OutNodeID != prev.OutNodeID ||
+			(reqPort > 0 && reqPort != prev.OutPort) || tun.FECEnabled != prev.FECEnabled) {
+			writeErr(w, http.StatusBadRequest, "this tunnel has forwarding rules: delete them before changing mux, entry/exit nodes, FEC or the exit port")
+			return
+		}
+	}
+	if err := s.svc.PrepareMuxTunnel(&tun, reqPort, tun.ID); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
 	}
 
 	if err := s.gdb.Save(&tun).Error; err != nil {

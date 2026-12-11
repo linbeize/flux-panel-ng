@@ -81,6 +81,8 @@ type Tunnel struct {
 	FECDataShards   int       `gorm:"not null;default:10" json:"fec_data_shards"`
 	FECParityShards int       `gorm:"not null;default:3" json:"fec_parity_shards"`
 	FECEncrypt      bool      `gorm:"not null;default:false" json:"fec_encrypt"`
+	Mux             bool      `gorm:"not null;default:false" json:"mux"`      // FEC tunnel: one shared exit port, streams multiplexed over KCP
+	OutPort         int       `gorm:"not null;default:0" json:"out_port"`    // the shared exit port when Mux
 	Status          int       `gorm:"not null;default:1" json:"status"`
 	CreatedAt     time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`

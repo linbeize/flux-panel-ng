@@ -37,6 +37,8 @@ export const TunnelsPage: React.FC<Props> = ({ isAdmin, topbar }) => {
   const [fecDataShards, setFecDataShards] = useState(10);
   const [fecParityShards, setFecParityShards] = useState(3);
   const [fecEncrypt, setFecEncrypt] = useState(false);
+  const [mux, setMux] = useState(true);
+  const [outPort, setOutPort] = useState('');
 
   const load = async () => {
     try {
@@ -81,6 +83,8 @@ export const TunnelsPage: React.FC<Props> = ({ isAdmin, topbar }) => {
     setFecDataShards(10);
     setFecParityShards(3);
     setFecEncrypt(false);
+    setMux(true);
+    setOutPort('');
     setOpen(true);
   };
 
@@ -100,6 +104,8 @@ export const TunnelsPage: React.FC<Props> = ({ isAdmin, topbar }) => {
     setFecDataShards(t.fec_data_shards || 10);
     setFecParityShards(t.fec_parity_shards || 3);
     setFecEncrypt(Boolean(t.fec_encrypt));
+    setMux(Boolean(t.mux));
+    setOutPort(t.out_port ? String(t.out_port) : '');
     setOpen(true);
   };
 
@@ -126,6 +132,8 @@ export const TunnelsPage: React.FC<Props> = ({ isAdmin, topbar }) => {
         fec_data_shards: Number(fecDataShards) || 10,
         fec_parity_shards: Number(fecParityShards) || 3,
         fec_encrypt: type === 2 && fecEnabled ? fecEncrypt : false,
+        mux: type === 2 && fecEnabled ? mux : false,
+        out_port: type === 2 && fecEnabled && mux && outPort.trim() !== '' ? Number(outPort) : 0,
       };
       if (editing) {
         await apiFetch(`/api/v1/tunnels/${editing.id}`, {
@@ -200,6 +208,11 @@ export const TunnelsPage: React.FC<Props> = ({ isAdmin, topbar }) => {
                       {t.type === 2 && t.fec_enabled && (
                         <span className="af-badge ok mono">
                           {t.fec_data_shards || 10}+{t.fec_parity_shards || 3} · {t.fec_encrypt ? 'AES' : '明文'}
+                        </span>
+                      )}
+                      {t.type === 2 && t.fec_enabled && (
+                        <span className={`af-badge mono ${t.mux ? 'ok' : 'slate'}`} title={t.mux ? '多条规则共用同一个出口端口' : '每条规则各占一个出口端口（旧模式）'}>
+                          {t.mux ? `复用 :${t.out_port}` : '独立端口'}
                         </span>
                       )}
                     </div>
@@ -403,6 +416,38 @@ export const TunnelsPage: React.FC<Props> = ({ isAdmin, topbar }) => {
                         { value: 'aes256', label: 'AES-256 加密（防 QoS / 过墙）' },
                       ]}
                     />
+                  </div>
+                  <div className="col-span-2 pt-2 border-t" style={{ borderColor: 'var(--border-soft)' }}>
+                    <label className="flex items-center justify-between gap-3 cursor-pointer">
+                      <div>
+                        <div className="text-[12.5px] font-semibold">多路复用：所有规则共用一个出口端口</div>
+                        <div className="text-[11px]" style={{ color: 'var(--text-faint)' }}>
+                          玩家断开后出口立即释放连接，不再残留；需要入口和出口节点的 agent ≥ 1.1.0
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={mux}
+                        onChange={(e) => setMux(e.target.checked)}
+                        className="w-4 h-4 accent-[var(--signal)] cursor-pointer"
+                      />
+                    </label>
+                    {mux && (
+                      <div className="mt-2">
+                        <label className="block text-[11.5px] mb-1" style={{ color: 'var(--text-dim)' }}>
+                          出口端口（UDP，留空则自动分配）
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={65535}
+                          value={outPort}
+                          onChange={(e) => setOutPort(e.target.value)}
+                          placeholder="自动"
+                          className="af-input mono tnum"
+                        />
+                      </div>
+                    )}
                   </div>
                 </div>
               )}

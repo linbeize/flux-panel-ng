@@ -51,6 +51,8 @@ export interface Tunnel {
   fec_data_shards: number;
   fec_parity_shards: number;
   fec_encrypt?: boolean;
+  mux?: boolean;
+  out_port?: number;
   status: number;
 }
 

@@ -91,3 +91,7 @@ func effectiveEngine(f db.Forward, t db.Tunnel) string {
 	}
 	return t.Engine
 }
+
+func hostPort(host string, port int) string {
+	return net.JoinHostPort(host, strconv.Itoa(port))
+}

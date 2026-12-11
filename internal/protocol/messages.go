@@ -142,6 +142,11 @@ type ForwardRule struct {
 	FECDataShards  int    `json:"fec_data_shards,omitempty"`
 	FECParityShards int   `json:"fec_parity_shards,omitempty"`
 	FECEncrypt     bool   `json:"fec_encrypt,omitempty"`
+	// Mux selects the multiplexed FEC tunnel (smux over a shared KCP session). On the entry
+	// rule TargetAddr is the tunnel exit and MuxTarget the real destination; the exit rule is
+	// one per tunnel, has no fixed target and serves whatever the entry streams ask for.
+	Mux       bool   `json:"mux,omitempty"`
+	MuxTarget string `json:"mux_target,omitempty"`
 }
 
 // SyncRulesPayload pushes the full active ruleset to an agent.

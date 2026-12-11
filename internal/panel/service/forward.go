@@ -109,12 +109,28 @@ func (s *ForwardService) BuildRulesForNode(nodeID int64) ([]protocol.ForwardRule
 	}
 
 	var rules []protocol.ForwardRule
+	muxExitDone := make(map[int64]bool)
 	for _, f := range forwards {
 		t, ok := tunnelMap[f.TunnelID]
 		if !ok || t.Status != db.StatusActive {
 			continue
 		}
 		mbps := utSpeed[fmt.Sprintf("%d:%d", f.UserID, t.InNodeID)]
+
+		if t.Mux && t.Type == protocol.TunnelTypeTLSTunnel {
+			outNode, ok := nodeMap[t.OutNodeID]
+			if !ok || t.OutPort <= 0 {
+				continue
+			}
+			if t.InNodeID == nodeID {
+				rules = append(rules, muxEntryRule(f, t, outNode, mbps))
+			}
+			if t.OutNodeID == nodeID && !muxExitDone[t.ID] {
+				muxExitDone[t.ID] = true
+				rules = append(rules, muxExitRule(t, outNode))
+			}
+			continue
+		}
 
 		if t.InNodeID == nodeID {
 			if t.Type == protocol.TunnelTypeTLSTunnel {
@@ -377,7 +393,9 @@ func (s *ForwardService) CreateForward(userID int64, isAdmin bool, req CreateFor
 	}
 
 	outPort := req.OutPort
-	if tun.Type == protocol.TunnelTypeTLSTunnel {
+	if tun.Mux {
+		outPort = 0 // mux tunnels share the tunnel's own exit port
+	} else if tun.Type == protocol.TunnelTypeTLSTunnel {
 		var outNode db.Node
 		if err := s.gdb.First(&outNode, tun.OutNodeID).Error; err != nil {
 			return nil, errors.New("exit node not found")
@@ -468,7 +486,9 @@ func (s *ForwardService) UpdateForward(userID int64, isAdmin bool, id int64, req
 	}
 
 	outPort := req.OutPort
-	if newTun.Type == protocol.TunnelTypeTLSTunnel {
+	if newTun.Mux {
+		outPort = 0
+	} else if newTun.Type == protocol.TunnelTypeTLSTunnel {
 		var outNode db.Node
 		if err := s.gdb.First(&outNode, newTun.OutNodeID).Error; err != nil {
 			return nil, errors.New("exit node not found")
@@ -631,7 +651,11 @@ func (s *ForwardService) DiagnoseForward(userID int64, isAdmin bool, id int64) (
 	if err := s.gdb.First(&outNode, tun.OutNodeID).Error; err != nil {
 		return nil, errors.New("exit node not found")
 	}
-	tunnelAddr := net.JoinHostPort(FirstHost(outNode.ServerIP), strconv.Itoa(fwd.OutPort))
+	exitPort := fwd.OutPort
+	if tun.Mux {
+		exitPort = tun.OutPort
+	}
+	tunnelAddr := net.JoinHostPort(FirstHost(outNode.ServerIP), strconv.Itoa(exitPort))
 	out := &protocol.DiagnoseResult{CheckedAt: time.Now()}
 
 	// FEC tunnels: ask the entry agent for a real in-tunnel RTT (KCP+FEC echo). Agents that
@@ -721,6 +745,9 @@ func (s *ForwardService) pushForwardRule(fwd db.Forward, tun db.Tunnel) error {
 		if err := s.gdb.First(&outNode, tun.OutNodeID).Error; err != nil {
 			return errors.New("exit node not found")
 		}
+		if tun.Mux {
+			return s.pushMuxForward(fwd, tun, outNode, mbps)
+		}
 		if !s.hub.IsOnline(tun.InNodeID) || !s.hub.IsOnline(tun.OutNodeID) {
 			return errors.New("both entry and exit nodes must be online for TLS tunnel")
 		}
@@ -801,11 +828,37 @@ func (s *ForwardService) deleteForwardFromNodes(fwd db.Forward, tun db.Tunnel) {
 		_, _ = s.hub.SendRPC(tun.InNodeID, protocol.TypeDeleteRule, protocol.DeleteRulePayload{RuleID: fwd.ID}, 5*time.Second)
 	}
 	if tun.Type == protocol.TunnelTypeTLSTunnel && tun.OutNodeID > 0 && s.hub.IsOnline(tun.OutNodeID) {
-		_, _ = s.hub.SendRPC(tun.OutNodeID, protocol.TypeDeleteRule, protocol.DeleteRulePayload{RuleID: -fwd.ID}, 5*time.Second)
+		if tun.Mux {
+			// the exit rule is shared: remove it only when no other active forward uses the tunnel
+			if s.otherActiveForwards(tun.ID, fwd.ID) == 0 {
+				_, _ = s.hub.SendRPC(tun.OutNodeID, protocol.TypeDeleteRule, protocol.DeleteRulePayload{RuleID: muxExitRuleID(tun.ID)}, 5*time.Second)
+			}
+		} else {
+			_, _ = s.hub.SendRPC(tun.OutNodeID, protocol.TypeDeleteRule, protocol.DeleteRulePayload{RuleID: -fwd.ID}, 5*time.Second)
+		}
 	}
 }
 
 func (s *ForwardService) checkPortFree(nodeID int64, port int, excludeFwdID int64) error {
+	return s.checkPortFreeFull(nodeID, port, excludeFwdID, 0)
+}
+
+// checkPortFreeExcludingTunnel is checkPortFree for a tunnel-level exit port: the tunnel being
+// edited may keep its own port.
+func (s *ForwardService) checkPortFreeExcludingTunnel(nodeID int64, port int, excludeTunnelID int64) error {
+	return s.checkPortFreeFull(nodeID, port, 0, excludeTunnelID)
+}
+
+func (s *ForwardService) checkPortFreeFull(nodeID int64, port int, excludeFwdID, excludeTunnelID int64) error {
+	var tunPorts int64
+	if err := s.gdb.Model(&db.Tunnel{}).
+		Where("id <> ? AND mux = ? AND out_node_id = ? AND out_port = ?", excludeTunnelID, true, nodeID, port).
+		Count(&tunPorts).Error; err != nil {
+		return err
+	}
+	if tunPorts > 0 {
+		return fmt.Errorf("port %d is already used as a shared tunnel exit port on node #%d", port, nodeID)
+	}
 	var count int64
 	err := s.gdb.Table("forwards").
 		Joins("JOIN tunnels ON tunnels.id = forwards.tunnel_id").
