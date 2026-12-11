@@ -5,6 +5,9 @@ import (
 	"net"
 	"strconv"
 	"strings"
+
+	"flux-panel-ng/internal/panel/db"
+	"flux-panel-ng/internal/protocol"
 )
 
 // validateRemoteAddr checks a comma-separated "host:port" target list.
@@ -56,4 +59,23 @@ func validateRemoteAddr(raw string, isAdmin bool) error {
 func isRestrictedIP(ip net.IP) bool {
 	return ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() ||
 		ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast()
+}
+
+// normalizeEngine validates a per-rule engine override; "" means follow the tunnel.
+func normalizeEngine(e string) (string, error) {
+	e = strings.ToLower(strings.TrimSpace(e))
+	switch e {
+	case "", protocol.EngineAuto, protocol.EngineNftables, protocol.EngineUserspace, protocol.EngineEBPF:
+		return e, nil
+	}
+	return "", fmt.Errorf("unsupported engine %q", e)
+}
+
+// effectiveEngine returns the engine a direct-forward rule should use:
+// the per-rule override if set, otherwise the tunnel default.
+func effectiveEngine(f db.Forward, t db.Tunnel) string {
+	if f.Engine != "" {
+		return f.Engine
+	}
+	return t.Engine
 }

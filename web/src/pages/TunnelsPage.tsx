@@ -276,7 +276,7 @@ export const TunnelsPage: React.FC<Props> = ({ isAdmin, topbar }) => {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>
-                转发引擎
+                默认转发引擎
               </label>
               <Select
                 value={type === 2 ? 'userspace' : engine}

@@ -62,6 +62,7 @@ export interface Forward {
   in_port: number;
   out_port: number;
   remote_addr: string;
+  engine?: '' | 'auto' | 'nftables' | 'userspace' | 'ebpf';
   status: number;
   in_flow: number;
   out_flow: number;

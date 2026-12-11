@@ -111,6 +111,7 @@ type Forward struct {
 	InPort     int       `gorm:"not null" json:"in_port"`
 	OutPort    int       `gorm:"not null;default:0" json:"out_port"`
 	RemoteAddr string    `gorm:"type:text;not null" json:"remote_addr"`
+	Engine     string    `gorm:"size:32;not null;default:''" json:"engine"` // "" = follow tunnel; auto, nftables, userspace, ebpf
 	Status     int       `gorm:"not null;default:1" json:"status"` // 1=active, 0=paused
 	InFlow     int64     `gorm:"not null;default:0" json:"in_flow"`
 	OutFlow    int64     `gorm:"not null;default:0" json:"out_flow"`

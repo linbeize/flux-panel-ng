@@ -41,6 +41,7 @@ type CreateForwardReq struct {
 	InPort     int    `json:"in_port"`
 	OutPort    int    `json:"out_port"`
 	RemoteAddr string `json:"remote_addr"`
+	Engine     string `json:"engine"` // optional per-rule override; empty = follow tunnel
 }
 
 // UpdateForwardReq defines inputs to edit an existing forwarding rule.
@@ -50,6 +51,7 @@ type UpdateForwardReq struct {
 	InPort     int    `json:"in_port"`
 	OutPort    int    `json:"out_port"`
 	RemoteAddr string `json:"remote_addr"`
+	Engine     string `json:"engine"` // optional per-rule override; empty = follow tunnel
 }
 
 // OnAgentAuthenticated builds all active rules owned by nodeID for initial sync.
@@ -143,7 +145,7 @@ func (s *ForwardService) BuildRulesForNode(nodeID int64) ([]protocol.ForwardRule
 				rules = append(rules, protocol.ForwardRule{
 					ID:             f.ID,
 					Name:           f.Name,
-					Engine:         t.Engine,
+					Engine:         effectiveEngine(f, t),
 					Protocol:       t.Protocol,
 					TunnelType:     protocol.TunnelTypePortForward,
 					Role:           protocol.RoleDirect,
@@ -304,6 +306,10 @@ func (s *ForwardService) CreateForward(userID int64, isAdmin bool, req CreateFor
 	if err := validateRemoteAddr(req.RemoteAddr, isAdmin); err != nil {
 		return nil, err
 	}
+	engine, err := normalizeEngine(req.Engine)
+	if err != nil {
+		return nil, err
+	}
 
 	var usr db.User
 	if err := s.gdb.First(&usr, userID).Error; err != nil {
@@ -405,6 +411,7 @@ func (s *ForwardService) CreateForward(userID int64, isAdmin bool, req CreateFor
 		InPort:     req.InPort,
 		OutPort:    outPort,
 		RemoteAddr: req.RemoteAddr,
+		Engine:     engine,
 		Status:     db.StatusActive,
 	}
 	if err := s.gdb.Create(&fwd).Error; err != nil {
@@ -435,6 +442,10 @@ func (s *ForwardService) UpdateForward(userID int64, isAdmin bool, id int64, req
 		return nil, errors.New("name, in_port, and remote_addr are required")
 	}
 	if err := validateRemoteAddr(req.RemoteAddr, isAdmin); err != nil {
+		return nil, err
+	}
+	engine, err := normalizeEngine(req.Engine)
+	if err != nil {
 		return nil, err
 	}
 
@@ -491,6 +502,7 @@ func (s *ForwardService) UpdateForward(userID int64, isAdmin bool, id int64, req
 	fwd.InPort = req.InPort
 	fwd.OutPort = outPort
 	fwd.RemoteAddr = req.RemoteAddr
+	fwd.Engine = engine
 	if err := s.gdb.Save(&fwd).Error; err != nil {
 		return nil, err
 	}
@@ -719,7 +731,7 @@ func (s *ForwardService) pushForwardRule(fwd db.Forward, tun db.Tunnel) error {
 	rule := protocol.ForwardRule{
 		ID:             fwd.ID,
 		Name:           fwd.Name,
-		Engine:         tun.Engine,
+		Engine:         effectiveEngine(fwd, tun),
 		Protocol:       tun.Protocol,
 		TunnelType:     protocol.TunnelTypePortForward,
 		Role:           protocol.RoleDirect,

@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 interface ModalProps {
@@ -17,7 +18,7 @@ export const Modal: React.FC<ModalProps> = ({
   maxWidth = 'max-w-lg',
 }) => {
   if (!open) return null;
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 af-overlay-enter"
       style={{
@@ -62,6 +63,7 @@ export const Modal: React.FC<ModalProps> = ({
         </div>
         <div className="p-5 max-h-[82vh] overflow-y-auto">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

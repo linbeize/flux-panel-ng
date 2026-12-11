@@ -43,6 +43,7 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
   const [inPort, setInPort] = useState('');
   const [outPort, setOutPort] = useState(0);
   const [remoteAddr, setRemoteAddr] = useState('');
+  const [fwdEngine, setFwdEngine] = useState('');
 
   const [importOpen, setImportOpen] = useState(false);
   const [importJSON, setImportJSON] = useState('');
@@ -96,6 +97,7 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
     setInPort('');
     setOutPort(0);
     setRemoteAddr('');
+    setFwdEngine('');
     setOpen(true);
   };
 
@@ -106,6 +108,7 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
     setInPort('');
     setOutPort(0);
     setRemoteAddr(f.remote_addr);
+    setFwdEngine(f.engine || '');
     setOpen(true);
   };
 
@@ -116,6 +119,7 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
     setInPort(String(f.in_port));
     setOutPort(f.out_port);
     setRemoteAddr(f.remote_addr);
+    setFwdEngine(f.engine || '');
     setOpen(true);
   };
 
@@ -130,6 +134,7 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
         in_port: parsedPort,
         out_port: Number(outPort),
         remote_addr: remoteAddr,
+        engine: selectedTunnel?.type === 2 ? '' : fwdEngine,
       });
       if (editing) {
         await apiFetch(`/api/v1/forwards/${editing.id}`, { method: 'PUT', body });
@@ -314,7 +319,7 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
                           {tun?.type === 2 ? 'TLS 隧道' : '直连'}
                         </span>
                         <span className="mono text-[11.5px]" style={{ color: 'var(--text-dim)' }}>
-                          {tun ? tun.engine : '-'}
+                          {tun ? (tun.type === 2 ? 'userspace' : f.engine || tun.engine) : '-'}
                         </span>
                       </div>
                     </td>
@@ -434,10 +439,28 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
               onChange={(v) => setTunnelId(Number(v))}
               options={tunnels.map((t) => ({
                 value: t.id,
-                label: `${t.name} (${t.type === 1 ? '直连' : 'TLS 隧道'} · ${t.engine})`,
+                label: `${t.name} (${t.type === 1 ? '直连' : 'TLS 隧道'})`,
               }))}
             />
           </div>
+          {selectedTunnel?.type !== 2 && (
+            <div>
+              <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>
+                转发引擎
+              </label>
+              <Select
+                value={fwdEngine}
+                onChange={(v) => setFwdEngine(String(v))}
+                options={[
+                  { value: '', label: `跟随隧道默认 (${selectedTunnel?.engine || 'auto'})` },
+                  { value: 'auto', label: 'auto (优先 nftables 内核)' },
+                  { value: 'nftables', label: 'nftables (Linux 内核 DNAT)' },
+                  { value: 'userspace', label: 'userspace (纯 Go 用户态)' },
+                  { value: 'ebpf', label: 'ebpf (预留 TC-BPF 接口)' },
+                ]}
+              />
+            </div>
+          )}
           <div className={`grid gap-3 ${selectedTunnel?.type === 2 ? 'grid-cols-2' : 'grid-cols-1'}`}>
             <div>
               <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>

@@ -861,7 +861,8 @@ html[data-skin="graphite"][data-theme="dark"] {
   animation: af-shimmer 1.4s ease-in-out infinite;
 }
 
-.af-page-enter { animation: af-page-in 0.22s ease-out both; }
+/* backwards (not both): a retained transform would become the containing block of position:fixed modals */
+.af-page-enter { animation: af-page-in 0.22s ease-out backwards; }
 .af-overlay-enter { animation: af-fade-in 0.15s ease-out both; }
 .af-modal-enter { animation: af-modal-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 
