@@ -34,6 +34,13 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
   const [notice, setNotice] = useState('');
   const [query, setQuery] = useState('');
   const [nodeNames, setNodeNames] = useState<Record<number, string>>({});
+  const [nodeIPs, setNodeIPs] = useState<Record<number, string>>({});
+  // Entry address shown to users: node IP (IPv6 bracketed) + listen port
+  const entryAddr = (f: Forward) => {
+    const ip = nodeIPs[tunnelById(f.tunnel_id)?.in_node_id ?? 0] || '';
+    const host = ip.includes(':') && !ip.startsWith('[') ? `[${ip}]` : ip;
+    return `${host}:${f.in_port}`;
+  };
   const nodeNameOf = (id: number) => nodeNames[id] || `#${id}`;
   const [copiedId, setCopiedId] = useState<string>('');
   const [latencies, setLatencies] = useState<Record<number, { ok: boolean; text: string }>>({});
@@ -66,11 +73,12 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
       const [fData, tData, nData] = await Promise.all([
         apiFetch<Forward[]>('/api/v1/forwards'),
         apiFetch<Tunnel[]>('/api/v1/tunnels'),
-        apiFetch<{ id: number; name: string }[]>('/api/v1/nodes'),
+        apiFetch<{ id: number; name: string; server_ip: string }[]>('/api/v1/nodes'),
       ]);
       setForwards(fData || []);
       setTunnels(tData || []);
       setNodeNames(Object.fromEntries((nData || []).map((n) => [n.id, n.name])));
+      setNodeIPs(Object.fromEntries((nData || []).map((n) => [n.id, n.server_ip])));
     } catch (err: any) {
       setError(err.message);
     }
@@ -90,6 +98,7 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
     return (
       f.name.toLowerCase().includes(q) ||
       String(f.in_port).includes(q) ||
+      entryAddr(f).toLowerCase().includes(q) ||
       f.remote_addr.toLowerCase().includes(q)
     );
   });
@@ -306,7 +315,7 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
               <tr>
                 <th>规则 / 协议</th>
                 <th>隧道 / 引擎</th>
-                <th>入口端口</th>
+                <th>入口地址</th>
                 <th>目标地址</th>
                 <th>实时速率 / 累计</th>
                 <th>探测</th>
@@ -340,11 +349,11 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
                     <td>
                       <button
                         type="button"
-                        onClick={() => copyTarget(`p-${f.id}`, String(f.in_port))}
+                        onClick={() => copyTarget(`p-${f.id}`, entryAddr(f))}
                         className="mono text-[12.5px] font-semibold tnum hover:underline cursor-pointer"
-                        title="点击复制端口"
+                        title="点击复制入口地址"
                       >
-                        {copiedId === `p-${f.id}` ? '已复制' : `:${f.in_port}`}
+                        {copiedId === `p-${f.id}` ? '已复制' : entryAddr(f)}
                       </button>
                     </td>
                     <td>
