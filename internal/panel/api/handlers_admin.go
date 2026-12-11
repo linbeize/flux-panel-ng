@@ -82,6 +82,10 @@ func (s *Server) handleCreateNode(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if _, err := db.EnsureDirectTunnel(s.gdb, node); err != nil {
+		writeErr(w, http.StatusInternalServerError, "node created but direct tunnel failed: "+err.Error())
+		return
+	}
 	if claims := auth.ClaimsFromContext(r.Context()); claims != nil {
 		s.recordAudit(r, claims.UserID, claims.Username, "audit", "node.create", node.Name, node.ServerIP)
 	}
@@ -109,6 +113,7 @@ func (s *Server) handleUpdateNode(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	oldName := node.Name
 	if strings.TrimSpace(req.Name) != "" {
 		node.Name = strings.TrimSpace(req.Name)
 	}
@@ -129,6 +134,12 @@ func (s *Server) handleUpdateNode(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if node.Name != oldName {
+		// keep the auto-created direct tunnel's name in sync with its node
+		s.gdb.Model(&db.Tunnel{}).
+			Where("type = ? AND in_node_id = ? AND name = ?", db.TunnelTypeDirect, node.ID, oldName).
+			Update("name", node.Name)
+	}
 	if claims := auth.ClaimsFromContext(r.Context()); claims != nil {
 		s.recordAudit(r, claims.UserID, claims.Username, "audit", "node.update", node.Name, node.ServerIP)
 	}
@@ -141,11 +152,27 @@ func (s *Server) handleDeleteNode(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid node id")
 		return
 	}
+	// Custom (TLS) tunnels referencing the node block deletion; its auto-created
+	// direct tunnel is removed together with the node unless rules still use it.
 	var tunCount int64
-	s.gdb.Model(&db.Tunnel{}).Where("in_node_id = ? OR out_node_id = ?", id, id).Count(&tunCount)
+	s.gdb.Model(&db.Tunnel{}).
+		Where("(in_node_id = ? OR out_node_id = ?) AND type <> ?", id, id, db.TunnelTypeDirect).
+		Count(&tunCount)
 	if tunCount > 0 {
 		writeErr(w, http.StatusBadRequest, "cannot delete node still referenced by tunnels")
 		return
+	}
+	var directIDs []int64
+	s.gdb.Model(&db.Tunnel{}).Where("in_node_id = ? AND type = ?", id, db.TunnelTypeDirect).Pluck("id", &directIDs)
+	if len(directIDs) > 0 {
+		var fwdCount int64
+		s.gdb.Model(&db.Forward{}).Where("tunnel_id IN ?", directIDs).Count(&fwdCount)
+		if fwdCount > 0 {
+			writeErr(w, http.StatusBadRequest, "cannot delete node that still has forwarding rules; delete the rules first")
+			return
+		}
+		s.gdb.Where("tunnel_id IN ?", directIDs).Delete(&db.UserTunnel{})
+		s.gdb.Where("id IN ?", directIDs).Delete(&db.Tunnel{})
 	}
 	if err := s.gdb.Delete(&db.Node{}, id).Error; err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
@@ -257,6 +284,18 @@ func (s *Server) handleCreateTunnel(w http.ResponseWriter, r *http.Request) {
 	if req.Type == protocol.TunnelTypeTLSTunnel && req.OutNodeID <= 0 {
 		writeErr(w, http.StatusBadRequest, "out_node_id is required for TLS tunnel")
 		return
+	}
+	if req.Type == protocol.TunnelTypeTLSTunnel {
+		if req.InNodeID == req.OutNodeID {
+			writeErr(w, http.StatusBadRequest, "entry and exit nodes must be different")
+			return
+		}
+		var nodeCount int64
+		s.gdb.Model(&db.Node{}).Where("id IN ?", []int64{req.InNodeID, req.OutNodeID}).Count(&nodeCount)
+		if nodeCount != 2 {
+			writeErr(w, http.StatusBadRequest, "entry or exit node does not exist")
+			return
+		}
 	}
 	if req.Engine == "" {
 		req.Engine = protocol.EngineAuto

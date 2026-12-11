@@ -33,6 +33,8 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [query, setQuery] = useState('');
+  const [nodeNames, setNodeNames] = useState<Record<number, string>>({});
+  const nodeNameOf = (id: number) => nodeNames[id] || `#${id}`;
   const [copiedId, setCopiedId] = useState<string>('');
   const [latencies, setLatencies] = useState<Record<number, { ok: boolean; text: string }>>({});
 
@@ -55,12 +57,14 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
 
   const load = async () => {
     try {
-      const [fData, tData] = await Promise.all([
+      const [fData, tData, nData] = await Promise.all([
         apiFetch<Forward[]>('/api/v1/forwards'),
         apiFetch<Tunnel[]>('/api/v1/tunnels'),
+        apiFetch<{ id: number; name: string }[]>('/api/v1/nodes'),
       ]);
       setForwards(fData || []);
       setTunnels(tData || []);
+      setNodeNames(Object.fromEntries((nData || []).map((n) => [n.id, n.name])));
     } catch (err: any) {
       setError(err.message);
     }
@@ -439,7 +443,7 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
               onChange={(v) => setTunnelId(Number(v))}
               options={tunnels.map((t) => ({
                 value: t.id,
-                label: `${t.name} (${t.type === 1 ? '直连' : 'TLS 隧道'})`,
+                label: t.type === 1 ? `${t.name} · 直连` : `${t.name} · ${nodeNameOf(t.in_node_id)} → ${nodeNameOf(t.out_node_id)}`,
               }))}
             />
           </div>

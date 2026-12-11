@@ -55,13 +55,21 @@ export const TunnelsPage: React.FC<Props> = ({ isAdmin, topbar }) => {
     load();
   }, []);
 
+  // Direct tunnels are created automatically with each node; this page only manages cross-node tunnels.
+  const customTunnels = tunnels.filter((t) => t.type === 2);
+  const exitOptions = nodes.filter((n) => n.id !== inNodeId);
+  const changeEntry = (id: number) => {
+    setInNodeId(id);
+    if (outNodeId === id || !outNodeId) setOutNodeId(nodes.find((n) => n.id !== id)?.id || 0);
+  };
+
   const nodeName = (id: number) => nodes.find((n) => n.id === id)?.name || `#${id}`;
 
   const openCreate = () => {
     setEditing(null);
     setName('');
     setEngine('auto');
-    setType(1);
+    setType(2);
     setProtocol('both');
     setFlowMode(2);
     setTrafficRatio(1.0);
@@ -98,6 +106,10 @@ export const TunnelsPage: React.FC<Props> = ({ isAdmin, topbar }) => {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    if (type === 2 && (!outNodeId || outNodeId === inNodeId)) {
+      setError('入口与出口必须选择不同的节点');
+      return;
+    }
     try {
       const payload = {
         name,
@@ -147,7 +159,7 @@ export const TunnelsPage: React.FC<Props> = ({ isAdmin, topbar }) => {
     <>
       <Topbar
         title="隧道"
-        subtitle="配置转发引擎（内核 nftables / 用户态 / 预留 eBPF）、端口直连或跨节点 TLS 加密隧道"
+        subtitle="直连转发已随节点自动创建；这里可自由组合入口与出口节点，建立 TLS / FEC 加密隧道"
         actions={
           isAdmin ? (
             <button onClick={openCreate} className="af-btn af-btn-lime">
@@ -175,7 +187,7 @@ export const TunnelsPage: React.FC<Props> = ({ isAdmin, topbar }) => {
               </tr>
             </thead>
             <tbody>
-              {tunnels.map((t) => (
+              {customTunnels.map((t) => (
                 <tr key={t.id} className={t.status === 1 ? 'rs-ok' : 'rs-off'}>
                   <td>
                     <span className="font-semibold text-[13px]">{t.name}</span>
@@ -224,10 +236,10 @@ export const TunnelsPage: React.FC<Props> = ({ isAdmin, topbar }) => {
                   )}
                 </tr>
               ))}
-              {tunnels.length === 0 && (
+              {customTunnels.length === 0 && (
                 <tr>
                   <td colSpan={7} className="py-10 text-center" style={{ color: 'var(--text-faint)' }}>
-                    暂无隧道配置
+                    暂无跨节点隧道。直连转发已随节点自动提供，如需入口→出口中转，请点击「新建隧道」。
                   </td>
                 </tr>
               )}
@@ -251,46 +263,7 @@ export const TunnelsPage: React.FC<Props> = ({ isAdmin, topbar }) => {
             />
           </div>
 
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-[12px] font-medium" style={{ color: 'var(--text-dim)' }}>
-              转发模式
-            </span>
-            <div className="af-seg">
-              <button
-                type="button"
-                className={type === 1 ? 'active' : ''}
-                onClick={() => setType(1)}
-              >
-                端口直连
-              </button>
-              <button
-                type="button"
-                className={type === 2 ? 'active' : ''}
-                onClick={() => setType(2)}
-              >
-                TLS 加密隧道
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>
-                默认转发引擎
-              </label>
-              <Select
-                value={type === 2 ? 'userspace' : engine}
-                disabled={type === 2}
-                onChange={(v) => setEngine(v as Tunnel['engine'])}
-                options={[
-                  { value: 'auto', label: 'auto (优先 nftables 内核)' },
-                  { value: 'nftables', label: 'nftables (Linux 内核 DNAT)' },
-                  { value: 'userspace', label: 'userspace (纯 Go 用户态)' },
-                  { value: 'ebpf', label: 'ebpf (预留 TC-BPF 接口)' },
-                ]}
-              />
-            </div>
-
+          <div className="grid grid-cols-1 gap-3">
             <div>
               <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>
                 协议
@@ -314,7 +287,7 @@ export const TunnelsPage: React.FC<Props> = ({ isAdmin, topbar }) => {
               </label>
               <Select
                 value={inNodeId}
-                onChange={(v) => setInNodeId(Number(v))}
+                onChange={(v) => changeEntry(Number(v))}
                 options={nodes.map((n) => ({
                   value: n.id,
                   label: `${n.name} (${n.server_ip})`,
@@ -322,33 +295,19 @@ export const TunnelsPage: React.FC<Props> = ({ isAdmin, topbar }) => {
               />
             </div>
 
-            {type === 2 ? (
-              <div>
-                <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>
-                  出口节点
-                </label>
-                <Select
-                  value={outNodeId}
-                  onChange={(v) => setOutNodeId(Number(v))}
-                  options={nodes.map((n) => ({
-                    value: n.id,
-                    label: `${n.name} (${n.server_ip})`,
-                  }))}
-                />
-              </div>
-            ) : (
-              <div>
-                <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>
-                  出站网卡 (可选)
-                </label>
-                <input
-                  value={interfaceName}
-                  onChange={(e) => setInterfaceName(e.target.value)}
-                  placeholder="eth0"
-                  className="af-input mono"
-                />
-              </div>
-            )}
+            <div>
+              <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>
+                出口节点
+              </label>
+              <Select
+                value={outNodeId}
+                onChange={(v) => setOutNodeId(Number(v))}
+                options={exitOptions.map((n) => ({
+                  value: n.id,
+                  label: `${n.name} (${n.server_ip})`,
+                }))}
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">

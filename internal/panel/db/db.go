@@ -61,6 +61,9 @@ func Open(dbPath string) (*gorm.DB, error) {
 	if err := seedDefaultAdmin(gdb); err != nil {
 		return nil, err
 	}
+	if err := EnsureAllDirectTunnels(gdb); err != nil {
+		return nil, fmt.Errorf("backfill direct tunnels: %w", err)
+	}
 
 	return gdb, nil
 }
