@@ -10,7 +10,7 @@ interface Props {
 }
 
 export const LoginPage: React.FC<Props> = ({ onSuccess, theme, onToggleTheme }) => {
-  const [username, setUsername] = useState('admin');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -158,7 +158,7 @@ export const LoginPage: React.FC<Props> = ({ onSuccess, theme, onToggleTheme }) 
                   onChange={(e) => setUsername(e.target.value)}
                   required
                   className="af-input af-input-lg"
-                  placeholder="admin"
+                  placeholder="请输入用户名"
                 />
               </div>
 
@@ -186,11 +186,6 @@ export const LoginPage: React.FC<Props> = ({ onSuccess, theme, onToggleTheme }) 
                 {loading ? '正在登录...' : '登录'}
               </button>
             </form>
-
-            <p className="mt-5 text-[12px] text-center" style={{ color: 'var(--text-faint)' }}>
-              默认管理员：<span className="mono font-medium">admin</span> /{' '}
-              <span className="mono font-medium">admin123</span>
-            </p>
           </div>
         </div>
       </div>
