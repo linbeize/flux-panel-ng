@@ -2,10 +2,13 @@ package auth
 
 import (
 	"context"
+	"crypto/md5"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -59,8 +62,26 @@ func HashPassword(plain string) (string, error) {
 	return string(b), nil
 }
 
-// CheckPassword verifies a plaintext password against a bcrypt hash.
+// IsLegacyMD5Hash reports whether hash is a 32-character hex MD5 digest from legacy flux-panel.
+func IsLegacyMD5Hash(hash string) bool {
+	if len(hash) != 32 {
+		return false
+	}
+	for i := 0; i < len(hash); i++ {
+		c := hash[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
+}
+
+// CheckPassword verifies a plaintext password against a bcrypt or legacy MD5 hash.
 func CheckPassword(hash, plain string) bool {
+	if IsLegacyMD5Hash(hash) {
+		sum := fmt.Sprintf("%x", md5.Sum([]byte(plain)))
+		return subtle.ConstantTimeCompare([]byte(strings.ToLower(hash)), []byte(sum)) == 1
+	}
 	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(plain)) == nil
 }
 

@@ -21,6 +21,18 @@ func TestPasswordAndJWTMiddleware(t *testing.T) {
 		t.Fatal("CheckPassword succeeded for wrong password")
 	}
 
+	// Legacy MD5 hash compatibility (md5("secret123") = "722274957a292694f05d0f9f8e8823c9"? Wait: let's test md5("admin123") = "0192023a7bbd73250516f069df18b500")
+	md5Hash := "0192023a7bbd73250516f069df18b500"
+	if !IsLegacyMD5Hash(md5Hash) || IsLegacyMD5Hash(hash) {
+		t.Fatal("IsLegacyMD5Hash classification mismatch")
+	}
+	if !CheckPassword(md5Hash, "admin123") {
+		t.Fatal("CheckPassword failed for valid legacy MD5 password")
+	}
+	if CheckPassword(md5Hash, "wrong") {
+		t.Fatal("CheckPassword succeeded for wrong legacy MD5 password")
+	}
+
 	mgr := NewManager("unit-test-secret", time.Hour)
 	user := db.User{ID: 7, Username: "alice", Role: db.RoleUser}
 	tok, err := mgr.IssueToken(user)

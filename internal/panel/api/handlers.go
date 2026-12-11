@@ -40,6 +40,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "account is disabled")
 		return
 	}
+	if auth.IsLegacyMD5Hash(usr.PasswordHash) {
+		if newHash, err := auth.HashPassword(req.Password); err == nil {
+			_ = s.gdb.Model(&usr).Update("password_hash", newHash).Error
+			usr.PasswordHash = newHash
+		}
+	}
 
 	token, err := s.auth.IssueToken(usr)
 	if err != nil {
