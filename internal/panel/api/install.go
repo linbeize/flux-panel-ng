@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	_ "embed"
 	"net/http"
 	"os"
@@ -8,7 +9,12 @@ import (
 )
 
 //go:embed install_agent.sh
-var installAgentScript []byte
+var installAgentScriptRaw []byte
+
+// installAgentScript is the embedded installer with Windows line endings stripped:
+// a binary built from a CRLF checkout would otherwise serve a script that bash
+// rejects ("set: pipefail<CR>: invalid option name").
+var installAgentScript = bytes.ReplaceAll(installAgentScriptRaw, []byte("\r\n"), []byte("\n"))
 
 var allowedAgentDownloads = map[string]bool{
 	"flux-agent-linux-amd64":  true,

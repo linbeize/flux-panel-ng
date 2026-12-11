@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"net/http"
@@ -76,5 +77,11 @@ func TestInstallScriptAndEndpoints(t *testing.T) {
 	}
 	if !strings.Contains(installResp.Data.Uninstall, "--uninstall") {
 		t.Fatalf("unexpected uninstall command: %q", installResp.Data.Uninstall)
+	}
+}
+
+func TestInstallScriptHasNoCarriageReturns(t *testing.T) {
+	if bytes.Contains(installAgentScript, []byte("\r")) {
+		t.Fatal("served install script must not contain CR characters")
 	}
 }
