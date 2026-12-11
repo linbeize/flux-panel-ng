@@ -89,7 +89,6 @@ export const MonitorPage: React.FC<Props> = ({ topbar }) => {
               ↓ {formatSpeed(sum?.total_fwd_in_bps || 0)} · ↑ {formatSpeed(sum?.total_fwd_out_bps || 0)}
             </span>
           </div>
-          <div style={{ color: 'var(--text-dim)' }}>总连接 {sum?.total_conns ?? 0}</div>
         </div>
 
         {view === 'card' ? (
@@ -110,7 +109,6 @@ export const MonitorPage: React.FC<Props> = ({ topbar }) => {
                   <th>磁盘</th>
                   <th>网卡速率</th>
                   <th>转发速率</th>
-                  <th>连接</th>
                 </tr>
               </thead>
               <tbody>
@@ -146,7 +144,6 @@ export const MonitorPage: React.FC<Props> = ({ topbar }) => {
                       <td className="mono text-[11.5px] tnum">
                         ↓ {formatSpeed(n.fwd_in_bps)} / ↑ {formatSpeed(n.fwd_out_bps)}
                       </td>
-                      <td className="mono text-[12px] font-semibold tnum">{n.active_conns}</td>
                     </tr>
                   );
                 })}
@@ -243,10 +240,6 @@ const MonitorCard: React.FC<{ node: MonitorNodeItem }> = ({ node }) => {
         <div className="py-1.5 border-t flex justify-between" style={{ borderColor: 'var(--border-soft)' }}>
           <span style={{ color: 'var(--text-faint)' }}>转发</span>
           <span>↓{formatSpeed(node.fwd_in_bps)} ↑{formatSpeed(node.fwd_out_bps)}</span>
-        </div>
-        <div className="py-1.5 border-t flex justify-between pr-3" style={{ borderColor: 'var(--border-soft)' }}>
-          <span style={{ color: 'var(--text-faint)' }}>连接</span>
-          <span>{node.active_conns}</span>
         </div>
         <div className="py-1.5 border-t flex justify-between" style={{ borderColor: 'var(--border-soft)' }}>
           <span style={{ color: 'var(--text-faint)' }}>负载</span>
