@@ -5,6 +5,7 @@ PANEL_URL=""
 SECRET=""
 BINARY_URL=""
 KEEP_LEGACY=0
+SKIP_NEXTTRACE=0
 UNINSTALL=0
 
 usage() {
@@ -20,6 +21,7 @@ Flux Agent 一键安装与旧版迁移脚本
   -s, --secret <secret>   节点密钥 (未传入时，若检测到旧版 /etc/gost/config.json 会尝试自动读取)
       --binary-url <url>  自定义 flux-agent 二进制下载地址 (默认从面板 /downloads/ 拉取)
       --keep-legacy       保留旧版 gost.service 与 /etc/gost，不自动迁移停用
+      --no-nexttrace      跳过自动安装 nexttrace
       --uninstall         卸载 flux-agent 服务与二进制文件
   -h, --help              显示此帮助信息
 EOF
@@ -45,6 +47,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --keep-legacy)
       KEEP_LEGACY=1
+      shift
+      ;;
+    --no-nexttrace)
+      SKIP_NEXTTRACE=1
       shift
       ;;
     --uninstall)
@@ -213,6 +219,15 @@ if systemctl is-active --quiet flux-agent; then
 else
   err "flux-agent 启动失败，请查看日志: journalctl -u flux-agent -n 50 --no-pager"
   exit 1
+fi
+
+if [[ "${SKIP_NEXTTRACE}" -eq 0 ]] && ! command -v nexttrace >/dev/null 2>&1; then
+  log "未检测到 nexttrace，正在自动安装（失败不影响转发服务）..."
+  if command -v curl >/dev/null 2>&1; then
+    (curl -fsSL --connect-timeout 10 --max-time 60 https://nxtrace.org/nt | bash) || warn "nexttrace 自动安装失败，将保留内置降级路由探测。"
+  elif command -v wget >/dev/null 2>&1; then
+    (wget -qO- --timeout=15 https://nxtrace.org/nt | bash) || warn "nexttrace 自动安装失败，将保留内置降级路由探测。"
+  fi
 fi
 
 CAP_NFT="未检测到 (将使用用户态转发)"
