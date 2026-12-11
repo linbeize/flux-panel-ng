@@ -36,10 +36,14 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
   const [nodeNames, setNodeNames] = useState<Record<number, string>>({});
   const [nodeIPs, setNodeIPs] = useState<Record<number, string>>({});
   // Entry address shown to users: node IP (IPv6 bracketed) + listen port
-  const entryAddr = (f: Forward) => {
-    const ip = nodeIPs[tunnelById(f.tunnel_id)?.in_node_id ?? 0] || '';
-    const host = ip.includes(':') && !ip.startsWith('[') ? `[${ip}]` : ip;
-    return `${host}:${f.in_port}`;
+  // A node may list several addresses (comma / space / newline separated).
+  const entryAddrs = (f: Forward): string[] => {
+    const raw = nodeIPs[tunnelById(f.tunnel_id)?.in_node_id ?? 0] || '';
+    const hosts = raw.split(/[s,;，；]+/).filter(Boolean);
+    return (hosts.length ? hosts : ['']).map((ip) => {
+      const host = ip.includes(':') && !ip.startsWith('[') ? `[${ip}]` : ip;
+      return `${host}:${f.in_port}`;
+    });
   };
   const nodeNameOf = (id: number) => nodeNames[id] || `#${id}`;
   const [copiedId, setCopiedId] = useState<string>('');
@@ -98,7 +102,7 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
     return (
       f.name.toLowerCase().includes(q) ||
       String(f.in_port).includes(q) ||
-      entryAddr(f).toLowerCase().includes(q) ||
+      entryAddrs(f).some((a) => a.toLowerCase().includes(q)) ||
       f.remote_addr.toLowerCase().includes(q)
     );
   });
@@ -349,11 +353,19 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
                     <td>
                       <button
                         type="button"
-                        onClick={() => copyTarget(`p-${f.id}`, entryAddr(f))}
-                        className="mono text-[12.5px] font-semibold tnum hover:underline cursor-pointer"
-                        title="点击复制入口地址"
+                        onClick={() => copyTarget(`p-${f.id}`, entryAddrs(f).join('\n'))}
+                        className="mono text-[12.5px] font-semibold tnum hover:underline cursor-pointer text-left"
+                        title="点击复制入口地址（多个地址将逐行复制）"
                       >
-                        {copiedId === `p-${f.id}` ? '已复制' : entryAddr(f)}
+                        {copiedId === `p-${f.id}` ? (
+                          '已复制'
+                        ) : (
+                          <span className="flex flex-col gap-0.5">
+                            {entryAddrs(f).map((a) => (
+                              <span key={a}>{a}</span>
+                            ))}
+                          </span>
+                        )}
                       </button>
                     </td>
                     <td>

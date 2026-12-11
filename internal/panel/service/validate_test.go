@@ -24,3 +24,18 @@ func TestValidateRemoteAddr(t *testing.T) {
 		t.Errorf("admin should be exempt: %v", err)
 	}
 }
+
+func TestFirstHost(t *testing.T) {
+	cases := map[string]string{
+		"1.2.3.4":                "1.2.3.4",
+		"1.2.3.4, 2001:db8::1":   "1.2.3.4",
+		" a.example.com ;1.1.1.1": "a.example.com",
+		"1.1.1.1 2.2.2.2":        "1.1.1.1",
+		"":                       "",
+	}
+	for in, want := range cases {
+		if got := FirstHost(in); got != want {
+			t.Errorf("FirstHost(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

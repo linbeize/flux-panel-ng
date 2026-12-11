@@ -61,6 +61,18 @@ func isRestrictedIP(ip net.IP) bool {
 		ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast()
 }
 
+// FirstHost returns the first address of a node's server_ip field, which may list
+// several (comma / semicolon / whitespace separated).
+func FirstHost(serverIP string) string {
+	fields := strings.FieldsFunc(serverIP, func(r rune) bool {
+		return r == ',' || r == ';' || r == ' ' || r == '\t' || r == '\n' || r == '，' || r == '；'
+	})
+	if len(fields) == 0 {
+		return strings.TrimSpace(serverIP)
+	}
+	return fields[0]
+}
+
 // normalizeEngine validates a per-rule engine override; "" means follow the tunnel.
 func normalizeEngine(e string) (string, error) {
 	e = strings.ToLower(strings.TrimSpace(e))

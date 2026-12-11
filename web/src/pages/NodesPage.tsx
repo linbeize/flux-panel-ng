@@ -167,7 +167,11 @@ export const NodesPage: React.FC<Props> = ({ isAdmin, topbar, onOpenTraceroute }
                     </div>
                   </td>
                   <td>
-                    <div className="mono text-[12.5px]">{n.server_ip}</div>
+                    <div className="mono text-[12.5px] space-y-0.5">
+                      {n.server_ip.split(/[s,;，；]+/).filter(Boolean).map((a) => (
+                        <div key={a}>{a}</div>
+                      ))}
+                    </div>
                     <div className="mono text-[11px] tnum" style={{ color: 'var(--text-faint)' }}>
                       端口 {n.port_start}-{n.port_end}
                     </div>
@@ -260,13 +264,13 @@ export const NodesPage: React.FC<Props> = ({ isAdmin, topbar, onOpenTraceroute }
           </div>
           <div>
             <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>
-              服务器公网 IP / 域名
+              服务器公网 IP / 域名（多个地址用逗号分隔，第一个用于隧道连接）
             </label>
             <input
               value={serverIP}
               onChange={(e) => setServerIP(e.target.value)}
               required
-              placeholder="1.2.3.4"
+              placeholder="1.2.3.4, 2001:db8::1"
               className="af-input mono"
             />
           </div>
