@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Moon, Sun } from 'lucide-react';
 import { apiFetch, setToken } from '../api';
 import { User } from '../types';
+import { Spinner } from '../components/Loading';
 
 interface Props {
   onSuccess: (user: User) => void;
@@ -183,7 +184,7 @@ export const LoginPage: React.FC<Props> = ({ onSuccess, theme, onToggleTheme }) 
                 disabled={loading}
                 className="af-btn af-btn-lime w-full !h-[44px] !text-[14px] mt-1"
               >
-                {loading ? '正在登录...' : '登录'}
+                {loading ? <><Spinner size="sm" /> 正在登录</> : '登录'}
               </button>
             </form>
           </div>

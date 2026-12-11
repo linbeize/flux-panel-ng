@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Check, Copy, Edit2, Plus, Route, Terminal, Trash2 } from 'lucide-react';
 import { apiFetch, formatBytes, formatUptime } from '../api';
 import { Modal } from '../components/Modal';
+import { TableSkeleton } from '../components/Loading';
 import { Topbar } from '../components/Topbar';
 import { NodeItem } from '../types';
 import { ThemeMode } from '../App';
@@ -229,6 +230,8 @@ export const NodesPage: React.FC<Props> = ({ isAdmin, topbar, onOpenTraceroute }
                   </td>
                 </tr>
               ))}
+              {loading && nodes.length === 0 && <TableSkeleton cols={6} />}
+              {loading && nodes.length === 0 && <TableSkeleton cols={6} />}
               {!loading && nodes.length === 0 && (
                 <tr>
                   <td colSpan={6} className="py-10 text-center" style={{ color: 'var(--text-faint)' }}>

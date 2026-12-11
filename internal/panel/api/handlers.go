@@ -27,15 +27,25 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	clientIP := remoteHost(r)
+	if ok, wait := s.loginLimiter.Allow(clientIP, req.Username); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+		writeErr(w, http.StatusTooManyRequests, "too many failed attempts, please try again later")
+		return
+	}
+
 	var usr db.User
 	if err := s.gdb.Where("username = ?", req.Username).First(&usr).Error; err != nil {
+		s.loginLimiter.Fail(clientIP, req.Username)
 		writeErr(w, http.StatusUnauthorized, "invalid username or password")
 		return
 	}
 	if !auth.CheckPassword(usr.PasswordHash, req.Password) {
+		s.loginLimiter.Fail(clientIP, req.Username)
 		writeErr(w, http.StatusUnauthorized, "invalid username or password")
 		return
 	}
+	s.loginLimiter.Success(clientIP, req.Username)
 	if usr.Status != db.StatusActive {
 		writeErr(w, http.StatusForbidden, "account is disabled")
 		return

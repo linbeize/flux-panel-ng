@@ -19,7 +19,7 @@ export const Modal: React.FC<ModalProps> = ({
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 af-overlay-enter"
       style={{
         background: 'rgba(15, 23, 42, 0.48)',
         backdropFilter: 'blur(2px)',
@@ -29,7 +29,7 @@ export const Modal: React.FC<ModalProps> = ({
       }}
     >
       <div
-        className={`w-full ${maxWidth} overflow-hidden`}
+        className={`w-full ${maxWidth} overflow-hidden af-modal-enter`}
         style={{
           background: 'var(--panel)',
           border: '1px solid var(--border)',

@@ -3,6 +3,7 @@ import { Play, Route } from 'lucide-react';
 import { apiFetch } from '../api';
 import { Select } from '../components/Select';
 import { Topbar } from '../components/Topbar';
+import { Spinner } from '../components/Loading';
 import { NodeItem, TracerouteResult } from '../types';
 import { ThemeMode } from '../App';
 
@@ -187,7 +188,7 @@ export const TraceroutePage: React.FC<Props> = ({ initialNodeId, topbar }) => {
               className="af-btn af-btn-lime !h-[38px]"
             >
               <Play className="h-3.5 w-3.5" />
-              {loading ? '追踪中...' : '开始测试'}
+              {loading ? <><Spinner size="sm" /> 追踪中</> : '开始测试'}
             </button>
           </div>
 

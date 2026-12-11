@@ -301,6 +301,9 @@ func (s *ForwardService) CreateForward(userID int64, isAdmin bool, req CreateFor
 	if req.Name == "" || req.RemoteAddr == "" || req.TunnelID <= 0 {
 		return nil, errors.New("name, tunnel_id, and remote_addr are required")
 	}
+	if err := validateRemoteAddr(req.RemoteAddr, isAdmin); err != nil {
+		return nil, err
+	}
 
 	var usr db.User
 	if err := s.gdb.First(&usr, userID).Error; err != nil {
@@ -430,6 +433,9 @@ func (s *ForwardService) UpdateForward(userID int64, isAdmin bool, id int64, req
 	req.RemoteAddr = strings.TrimSpace(req.RemoteAddr)
 	if req.Name == "" || req.RemoteAddr == "" || req.InPort <= 0 {
 		return nil, errors.New("name, in_port, and remote_addr are required")
+	}
+	if err := validateRemoteAddr(req.RemoteAddr, isAdmin); err != nil {
+		return nil, err
 	}
 
 	tunnelID := req.TunnelID

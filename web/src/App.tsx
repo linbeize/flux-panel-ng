@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import {
   Activity,
   ArrowRightLeft,
@@ -19,18 +19,19 @@ import {
 } from 'lucide-react';
 import { apiFetch, clearToken, getToken } from './api';
 import { Modal } from './components/Modal';
-import { AnnouncementsPage } from './pages/AnnouncementsPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { ForwardsPage } from './pages/ForwardsPage';
+const AnnouncementsPage = lazy(() => import('./pages/AnnouncementsPage').then((m) => ({ default: m.AnnouncementsPage })));
+const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
+const ForwardsPage = lazy(() => import('./pages/ForwardsPage').then((m) => ({ default: m.ForwardsPage })));
 import { LoginPage } from './pages/LoginPage';
-import { LogsPage } from './pages/LogsPage';
-import { MonitorPage } from './pages/MonitorPage';
-import { NodesPage } from './pages/NodesPage';
-import { SpeedLimitsPage } from './pages/SpeedLimitsPage';
-import { StatsPage } from './pages/StatsPage';
-import { TraceroutePage } from './pages/TraceroutePage';
-import { TunnelsPage } from './pages/TunnelsPage';
-import { UsersPage } from './pages/UsersPage';
+import { PageLoader, Splash } from './components/Loading';
+const LogsPage = lazy(() => import('./pages/LogsPage').then((m) => ({ default: m.LogsPage })));
+const MonitorPage = lazy(() => import('./pages/MonitorPage').then((m) => ({ default: m.MonitorPage })));
+const NodesPage = lazy(() => import('./pages/NodesPage').then((m) => ({ default: m.NodesPage })));
+const SpeedLimitsPage = lazy(() => import('./pages/SpeedLimitsPage').then((m) => ({ default: m.SpeedLimitsPage })));
+const StatsPage = lazy(() => import('./pages/StatsPage').then((m) => ({ default: m.StatsPage })));
+const TraceroutePage = lazy(() => import('./pages/TraceroutePage').then((m) => ({ default: m.TraceroutePage })));
+const TunnelsPage = lazy(() => import('./pages/TunnelsPage').then((m) => ({ default: m.TunnelsPage })));
+const UsersPage = lazy(() => import('./pages/UsersPage').then((m) => ({ default: m.UsersPage })));
 import { User } from './types';
 
 export type TabId =
@@ -120,14 +121,7 @@ export const App: React.FC = () => {
   const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
 
   if (checking) {
-    return (
-      <div
-        className="min-h-screen flex items-center justify-center text-xs"
-        style={{ background: 'var(--body-bg)', color: 'var(--text-faint)' }}
-      >
-        正在加载控制台...
-      </div>
-    );
+    return <Splash />;
   }
 
   if (!user) {
@@ -283,7 +277,8 @@ export const App: React.FC = () => {
       </aside>
 
       {/* Fluid Main Column */}
-      <div className="flex-1 min-w-0 flex flex-col">
+      <div key={tab} className="flex-1 min-w-0 flex flex-col af-page-enter">
+        <Suspense fallback={<PageLoader />}>
         {tab === 'dashboard' && <DashboardPage topbar={sharedTopbarProps} onNavigate={selectTab} />}
         {tab === 'nodes' && (
           <NodesPage
@@ -304,6 +299,7 @@ export const App: React.FC = () => {
         {tab === 'monitor' && <MonitorPage topbar={sharedTopbarProps} />}
         {tab === 'users' && isAdmin && <UsersPage topbar={sharedTopbarProps} />}
         {tab === 'limits' && isAdmin && <SpeedLimitsPage topbar={sharedTopbarProps} />}
+        </Suspense>
       </div>
 
       {/* User Settings Modal */}

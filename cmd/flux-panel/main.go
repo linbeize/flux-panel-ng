@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -38,7 +39,16 @@ func main() {
 		log.Fatalf("[panel] open db: %v", err)
 	}
 
-	authMgr := auth.NewManager(*jwtSecret, 7*24*time.Hour)
+	secret := *jwtSecret
+	if secret == "" && *dbPath != ":memory:" {
+		secretPath := filepath.Join(filepath.Dir(*dbPath), "jwt.secret")
+		if s, err := auth.LoadOrCreateSecret(secretPath); err != nil {
+			log.Printf("[panel] warning: cannot persist JWT secret (%v); sessions will reset on restart", err)
+		} else {
+			secret = s
+		}
+	}
+	authMgr := auth.NewManager(secret, 7*24*time.Hour)
 	wsHub := hub.NewHub(gdb)
 	fwdSvc := service.NewForwardService(gdb, wsHub)
 

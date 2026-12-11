@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"path"
 	"strconv"
 	"strings"
+	"time"
 
 	"flux-panel-ng/internal/panel/auth"
 	"flux-panel-ng/internal/panel/hub"
@@ -23,6 +25,8 @@ type Server struct {
 	hub    *hub.Hub
 	svc    *service.ForwardService
 	distFS fs.FS
+
+	loginLimiter *auth.LoginLimiter
 }
 
 // NewRouter creates the root http.Handler for flux-panel.
@@ -33,6 +37,8 @@ func NewRouter(gdb *gorm.DB, authMgr *auth.Manager, h *hub.Hub, svc *service.For
 		hub:    h,
 		svc:    svc,
 		distFS: distFS,
+
+		loginLimiter: auth.NewLoginLimiter(8, 10*time.Minute, 5*time.Minute),
 	}
 
 	mux := http.NewServeMux()
@@ -178,6 +184,14 @@ func withCORS(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// remoteHost returns the TCP peer IP (X-Forwarded-For is deliberately ignored: it is client-controlled).
+func remoteHost(r *http.Request) string {
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		return host
+	}
+	return r.RemoteAddr
 }
 
 func writeJSON(w http.ResponseWriter, status int, data any) {

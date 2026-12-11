@@ -3,6 +3,7 @@ import { Eye, EyeOff } from 'lucide-react';
 import { apiFetch } from '../api';
 import { Select } from '../components/Select';
 import { Topbar } from '../components/Topbar';
+import { Spinner, TableSkeleton } from '../components/Loading';
 import { AuditLogItem } from '../types';
 import { ThemeMode } from '../App';
 
@@ -130,7 +131,7 @@ export const LogsPage: React.FC<Props> = ({ topbar }) => {
             />
           </div>
           <button type="submit" disabled={loading} className="af-btn af-btn-lime !h-[38px]">
-            {loading ? '查询中...' : '查询'}
+            {loading ? <><Spinner size="sm" /> 查询中</> : '查询'}
           </button>
         </form>
 
@@ -166,6 +167,8 @@ export const LogsPage: React.FC<Props> = ({ topbar }) => {
                   </td>
                 </tr>
               ))}
+              {loading && logs.length === 0 && <TableSkeleton cols={6} />}
+              {loading && logs.length === 0 && <TableSkeleton cols={6} />}
               {!loading && logs.length === 0 && (
                 <tr>
                   <td colSpan={6} className="py-10 text-center" style={{ color: 'var(--text-faint)' }}>
