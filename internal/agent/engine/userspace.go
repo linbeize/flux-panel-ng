@@ -11,6 +11,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"math/big"
@@ -395,6 +396,11 @@ func (e *UserspaceEngine) startTunnelExit(ctx context.Context, rr *ruleRunner, b
 					return
 				}
 				kind := header[32]
+				if kind == 'P' { // latency probe: echo one byte straight back, no upstream dial
+					_, _ = c.Write([]byte{'P'})
+					time.Sleep(50 * time.Millisecond) // let the reply flush before the deferred Close
+					return
+				}
 				target := rr.nextTarget()
 				if kind == 'U' {
 					e.handleTLSExitUDP(ctx, rr, c, target)
@@ -752,4 +758,34 @@ func splitTargets(raw string) []string {
 		}
 	}
 	return out
+}
+
+// ProbeTunnel measures the round-trip time of a FEC tunnel entry rule by sending a
+// probe through the tunnel itself (same KCP+FEC session setup, same secret) and
+// waiting for the exit node to echo it back.
+func (e *UserspaceEngine) ProbeTunnel(ruleID int64, timeout time.Duration) (float64, error) {
+	e.mu.Lock()
+	rr, ok := e.runners[ruleID]
+	e.mu.Unlock()
+	if !ok {
+		return 0, fmt.Errorf("rule #%d is not running on this node", ruleID)
+	}
+	if rr.rule.TunnelType != protocol.TunnelTypeTLSTunnel || rr.rule.Role != protocol.RoleEntry || !rr.rule.FECEnabled || len(rr.targets) == 0 {
+		return 0, errors.New("rule is not a FEC tunnel entry")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	start := time.Now()
+	conn, err := dialTunnelUpstream(ctx, rr.targets[0], rr, 'P')
+	if err != nil {
+		return 0, err
+	}
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(timeout))
+	var reply [1]byte
+	if _, err := io.ReadFull(conn, reply[:]); err != nil {
+		return 0, fmt.Errorf("no reply from exit through tunnel (UDP blocked, or the exit agent needs upgrading): %w", err)
+	}
+	return float64(time.Since(start).Microseconds()) / 1000.0, nil
 }

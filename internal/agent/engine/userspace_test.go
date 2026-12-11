@@ -319,3 +319,43 @@ func TestUserspaceFECTunnelEntryToExit(t *testing.T) {
 		})
 	}
 }
+
+func TestUserspaceFECTunnelProbe(t *testing.T) {
+	tcpTarget, stopTCP := startTCPEchoServer(t)
+	defer stopTCP()
+
+	eng := NewUserspaceEngine()
+	defer eng.Close()
+
+	exitPort := reserveFreeUDPPort(t)
+	entryPort := reserveFreeTCPPort(t)
+	secret := "probe-secret"
+	mk := func(id int64, role string, in int, target string) protocol.ForwardRule {
+		return protocol.ForwardRule{
+			ID: id, Name: "probe", Engine: protocol.EngineUserspace, Protocol: "tcp",
+			TunnelType: protocol.TunnelTypeTLSTunnel, Role: role, ListenAddr: "127.0.0.1",
+			InPort: in, TargetAddr: target, TLSSecret: secret,
+			FECEnabled: true, FECDataShards: 10, FECParityShards: 3,
+		}
+	}
+	if err := eng.Apply(mk(-401, protocol.RoleExit, exitPort, tcpTarget)); err != nil {
+		t.Fatal(err)
+	}
+	if err := eng.Apply(mk(401, protocol.RoleEntry, entryPort, fmt.Sprintf("127.0.0.1:%d", exitPort))); err != nil {
+		t.Fatal(err)
+	}
+
+	ms, err := eng.ProbeTunnel(401, 3*time.Second)
+	if err != nil {
+		t.Fatalf("probe: %v", err)
+	}
+	if ms <= 0 || ms > 2000 {
+		t.Fatalf("implausible RTT %.3f ms", ms)
+	}
+	if _, err := eng.ProbeTunnel(9999, time.Second); err == nil {
+		t.Fatal("expected error for unknown rule")
+	}
+	if _, err := eng.ProbeTunnel(-401, time.Second); err == nil {
+		t.Fatal("exit rule must not be probe-able")
+	}
+}

@@ -181,6 +181,10 @@ type FlowReportPayload struct {
 type DiagnoseRequest struct {
 	TargetAddr string `json:"target_addr"`
 	TimeoutMs  int    `json:"timeout_ms,omitempty"`
+	// Mode "tunnel" asks the entry agent to measure the RTT through the rule's own
+	// KCP+FEC tunnel (RuleID) instead of opening a plain TCP connection.
+	Mode   string `json:"mode,omitempty"`
+	RuleID int64  `json:"rule_id,omitempty"`
 }
 
 // DiagnoseTargetResult is the probe outcome for one target endpoint.

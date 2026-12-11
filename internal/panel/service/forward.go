@@ -590,10 +590,12 @@ func (s *ForwardService) DiagnoseForward(userID int64, isAdmin bool, id int64) (
 		return nil, errors.New("tunnel not found")
 	}
 
-	probe := func(nodeID int64, target string) ([]protocol.DiagnoseTargetResult, error) {
+	probeWith := func(nodeID int64, target, mode string, ruleID int64) ([]protocol.DiagnoseTargetResult, error) {
 		resp, err := s.hub.SendRPC(nodeID, protocol.TypeDiagnose, protocol.DiagnoseRequest{
 			TargetAddr: target,
 			TimeoutMs:  3000,
+			Mode:       mode,
+			RuleID:     ruleID,
 		}, 8*time.Second)
 		if err != nil {
 			return nil, err
@@ -603,6 +605,9 @@ func (s *ForwardService) DiagnoseForward(userID int64, isAdmin bool, id int64) (
 			return nil, err
 		}
 		return r.Results, nil
+	}
+	probe := func(nodeID int64, target string) ([]protocol.DiagnoseTargetResult, error) {
+		return probeWith(nodeID, target, "", 0)
 	}
 	failed := func(target, segment, label string, err error) protocol.DiagnoseTargetResult {
 		return protocol.DiagnoseTargetResult{Target: target, Segment: segment, Label: label, Error: err.Error()}
@@ -629,14 +634,20 @@ func (s *ForwardService) DiagnoseForward(userID int64, isAdmin bool, id int64) (
 	tunnelAddr := net.JoinHostPort(FirstHost(outNode.ServerIP), strconv.Itoa(fwd.OutPort))
 	out := &protocol.DiagnoseResult{CheckedAt: time.Now()}
 
-	if seg1, err := probe(tun.InNodeID, tunnelAddr); err != nil {
+	// FEC tunnels: ask the entry agent for a real in-tunnel RTT (KCP+FEC echo). Agents that
+	// predate this reply with a plain TCP probe instead, handled by the estimate below.
+	seg1Mode := ""
+	if tun.FECEnabled {
+		seg1Mode = "tunnel"
+	}
+	if seg1, err := probeWith(tun.InNodeID, tunnelAddr, seg1Mode, fwd.ID); err != nil {
 		out.Results = append(out.Results, failed(tunnelAddr, "entry_exit", "入口 → 出口", err))
 	} else {
 		for _, r := range seg1 {
 			r.Segment, r.Label = "entry_exit", "入口 → 出口"
 			// KCP+FEC tunnels listen on UDP, so a TCP probe is refused; a refusal still
 			// proves the exit host answered, and its timing approximates the RTT.
-			if tun.FECEnabled && !r.Reachable && strings.Contains(strings.ToLower(r.Error), "refused") {
+			if tun.FECEnabled && r.Note == "" && !r.Reachable && strings.Contains(strings.ToLower(r.Error), "refused") {
 				r.Reachable, r.Error = true, ""
 				r.Note = "UDP 隧道端口，按 TCP 拒绝包估算 RTT"
 			}

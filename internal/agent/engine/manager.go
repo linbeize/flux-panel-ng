@@ -1,9 +1,11 @@
 package engine
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"flux-panel-ng/internal/protocol"
 )
@@ -220,4 +222,16 @@ func (m *Manager) Close() error {
 		}
 	}
 	return firstErr
+}
+
+// ProbeTunnel measures FEC tunnel RTT for an entry rule owned by the userspace engine.
+func (m *Manager) ProbeTunnel(ruleID int64, timeout time.Duration) (float64, error) {
+	m.mu.Lock()
+	eng := m.engines[protocol.EngineUserspace]
+	m.mu.Unlock()
+	usr, ok := eng.(*UserspaceEngine)
+	if !ok {
+		return 0, errors.New("userspace engine unavailable")
+	}
+	return usr.ProbeTunnel(ruleID, timeout)
 }

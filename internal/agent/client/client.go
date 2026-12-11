@@ -285,7 +285,12 @@ func (c *Client) connectAndServe(ctx context.Context, wsURL string) error {
 				_ = sendMsg(resp)
 				continue
 			}
-			res := runDiagnose(req)
+			var res protocol.DiagnoseResult
+			if req.Mode == "tunnel" {
+				res = c.runTunnelProbe(req)
+			} else {
+				res = runDiagnose(req)
+			}
 			resp, _ := protocol.NewMessage(msg.ID, protocol.TypeDiagnoseResult, res)
 			_ = sendMsg(resp)
 		case protocol.TypeTraceroute:
@@ -380,4 +385,21 @@ func normalizeWSURL(raw string) (string, error) {
 		u.Path = "/ws/agent"
 	}
 	return u.String(), nil
+}
+
+// runTunnelProbe measures the RTT through a FEC tunnel rule running on this (entry) node.
+func (c *Client) runTunnelProbe(req protocol.DiagnoseRequest) protocol.DiagnoseResult {
+	timeout := time.Duration(req.TimeoutMs) * time.Millisecond
+	if timeout <= 0 {
+		timeout = 3 * time.Second
+	}
+	r := protocol.DiagnoseTargetResult{Target: req.TargetAddr, Note: "隧道内 RTT (KCP+FEC)"}
+	ms, err := c.mgr.ProbeTunnel(req.RuleID, timeout)
+	if err != nil {
+		r.Error = err.Error()
+	} else {
+		r.Reachable = true
+		r.LatencyMs = ms
+	}
+	return protocol.DiagnoseResult{Results: []protocol.DiagnoseTargetResult{r}, CheckedAt: time.Now()}
 }
