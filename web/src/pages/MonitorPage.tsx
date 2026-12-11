@@ -52,7 +52,7 @@ export const MonitorPage: React.FC<Props> = ({ topbar }) => {
     <>
       <Topbar
         title="监控"
-        subtitle="每 5 秒自动刷新节点 CPU、内存、磁盘、网卡带宽与活跃规则实时速率"
+        subtitle="每 5 秒自动刷新节点 CPU、内存、磁盘、网卡带宽与转发速率"
         actions={
           <div className="flex items-center gap-2">
             <div className="af-seg">
@@ -253,25 +253,6 @@ const MonitorCard: React.FC<{ node: MonitorNodeItem }> = ({ node }) => {
           <span>{node.load1.toFixed(2)}</span>
         </div>
       </div>
-
-      {/* Active Rules Live Traffic */}
-      {node.rules && node.rules.length > 0 && (
-        <div className="pt-2 border-t space-y-1.5" style={{ borderColor: 'var(--border-soft)' }}>
-          <div className="text-[11px] font-semibold" style={{ color: 'var(--text-faint)' }}>
-            节点活跃规则 ({node.rules.length})
-          </div>
-          {node.rules.map((r) => (
-            <div key={r.id} className="flex items-center justify-between text-[11.5px] mono tnum">
-              <span className="truncate">
-                <span className="font-semibold">:{r.in_port}</span> {r.name}
-              </span>
-              <span style={{ color: 'var(--text-dim)' }}>
-                {r.active_conns} 连接 · ↓{formatSpeed(r.in_bps)} ↑{formatSpeed(r.out_bps)}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
     </div>
   );
 };
