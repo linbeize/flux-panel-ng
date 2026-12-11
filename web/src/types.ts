@@ -235,6 +235,9 @@ export interface DiagnoseTargetResult {
   reachable: boolean;
   latency_ms: number;
   error?: string;
+  segment?: 'entry_exit' | 'exit_target' | 'entry_target';
+  label?: string;
+  note?: string;
 }
 
 export interface DiagnoseResult {

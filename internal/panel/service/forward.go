@@ -590,23 +590,68 @@ func (s *ForwardService) DiagnoseForward(userID int64, isAdmin bool, id int64) (
 		return nil, errors.New("tunnel not found")
 	}
 
-	probeNodeID := tun.InNodeID
-	if tun.Type == protocol.TunnelTypeTLSTunnel && tun.OutNodeID > 0 {
-		probeNodeID = tun.OutNodeID
+	probe := func(nodeID int64, target string) ([]protocol.DiagnoseTargetResult, error) {
+		resp, err := s.hub.SendRPC(nodeID, protocol.TypeDiagnose, protocol.DiagnoseRequest{
+			TargetAddr: target,
+			TimeoutMs:  3000,
+		}, 8*time.Second)
+		if err != nil {
+			return nil, err
+		}
+		var r protocol.DiagnoseResult
+		if err := resp.DecodePayload(&r); err != nil {
+			return nil, err
+		}
+		return r.Results, nil
+	}
+	failed := func(target, segment, label string, err error) protocol.DiagnoseTargetResult {
+		return protocol.DiagnoseTargetResult{Target: target, Segment: segment, Label: label, Error: err.Error()}
 	}
 
-	resp, err := s.hub.SendRPC(probeNodeID, protocol.TypeDiagnose, protocol.DiagnoseRequest{
-		TargetAddr: fwd.RemoteAddr,
-		TimeoutMs:  3000,
-	}, 8*time.Second)
-	if err != nil {
-		return nil, err
+	// Direct forward: a single hop, entry node -> target.
+	if tun.Type != protocol.TunnelTypeTLSTunnel || tun.OutNodeID <= 0 {
+		res, err := probe(tun.InNodeID, fwd.RemoteAddr)
+		if err != nil {
+			return nil, err
+		}
+		for i := range res {
+			res[i].Segment = "entry_target"
+			res[i].Label = "入口 → 目标"
+		}
+		return &protocol.DiagnoseResult{Results: res, CheckedAt: time.Now()}, nil
 	}
-	var result protocol.DiagnoseResult
-	if err := resp.DecodePayload(&result); err != nil {
-		return nil, err
+
+	// Tunnel: measure both hops -- entry -> exit tunnel port, and exit -> target.
+	var outNode db.Node
+	if err := s.gdb.First(&outNode, tun.OutNodeID).Error; err != nil {
+		return nil, errors.New("exit node not found")
 	}
-	return &result, nil
+	tunnelAddr := net.JoinHostPort(FirstHost(outNode.ServerIP), strconv.Itoa(fwd.OutPort))
+	out := &protocol.DiagnoseResult{CheckedAt: time.Now()}
+
+	if seg1, err := probe(tun.InNodeID, tunnelAddr); err != nil {
+		out.Results = append(out.Results, failed(tunnelAddr, "entry_exit", "入口 → 出口", err))
+	} else {
+		for _, r := range seg1 {
+			r.Segment, r.Label = "entry_exit", "入口 → 出口"
+			// KCP+FEC tunnels listen on UDP, so a TCP probe is refused; a refusal still
+			// proves the exit host answered, and its timing approximates the RTT.
+			if tun.FECEnabled && !r.Reachable && strings.Contains(strings.ToLower(r.Error), "refused") {
+				r.Reachable, r.Error = true, ""
+				r.Note = "UDP 隧道端口，按 TCP 拒绝包估算 RTT"
+			}
+			out.Results = append(out.Results, r)
+		}
+	}
+	if seg2, err := probe(tun.OutNodeID, fwd.RemoteAddr); err != nil {
+		out.Results = append(out.Results, failed(fwd.RemoteAddr, "exit_target", "出口 → 目标", err))
+	} else {
+		for _, r := range seg2 {
+			r.Segment, r.Label = "exit_target", "出口 → 目标"
+			out.Results = append(out.Results, r)
+		}
+	}
+	return out, nil
 }
 
 // PauseUserForwards pauses all active forwards owned by userID and removes them from agents.

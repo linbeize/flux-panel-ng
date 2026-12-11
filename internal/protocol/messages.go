@@ -189,6 +189,10 @@ type DiagnoseTargetResult struct {
 	Reachable bool    `json:"reachable"`
 	LatencyMs float64 `json:"latency_ms"`
 	Error     string  `json:"error,omitempty"`
+	// Set by the panel: which hop of the path was measured and a human label.
+	Segment string `json:"segment,omitempty"` // entry_exit, exit_target, entry_target
+	Label   string `json:"label,omitempty"`
+	Note    string `json:"note,omitempty"`
 }
 
 // DiagnoseResult returns latency measurements for all probed targets.

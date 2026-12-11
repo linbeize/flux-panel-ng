@@ -245,14 +245,21 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
         method: 'POST',
       });
       setDiagRes(res);
-      const first = res.results?.[0];
-      if (first) {
-        setLatencies((prev) => ({
-          ...prev,
-          [f.id]: first.reachable
-            ? { ok: true, text: `TCP ${first.latency_ms.toFixed(1)} ms` }
-            : { ok: false, text: '不可达' },
-        }));
+      // One entry per hop (first target of each segment); tunnels show both hops and the total.
+      const hops = ['entry_exit', 'exit_target', 'entry_target']
+        .map((seg) => res.results?.find((r) => r.segment === seg))
+        .filter((r): r is NonNullable<typeof r> => Boolean(r));
+      const hopList = hops.length > 0 ? hops : res.results?.slice(0, 1) || [];
+      if (hopList.length > 0) {
+        const bad = hopList.find((r) => !r.reachable);
+        const text = bad
+          ? `${bad.label || '目标'}不可达`
+          : hopList.length === 1
+            ? `TCP ${hopList[0].latency_ms.toFixed(1)} ms`
+            : `${hopList.map((r) => r.latency_ms.toFixed(0)).join(' + ')} = ${hopList
+                .reduce((sum, r) => sum + r.latency_ms, 0)
+                .toFixed(0)} ms`;
+        setLatencies((prev) => ({ ...prev, [f.id]: { ok: !bad, text } }));
       }
     } catch (err: any) {
       setLatencies((prev) => ({ ...prev, [f.id]: { ok: false, text: '失败' } }));
@@ -343,7 +350,7 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
                     <td>
                       <div className="flex items-center gap-1.5">
                         <span className={`af-badge ${tun?.type === 2 ? 'warn' : 'slate'}`}>
-                          {tun?.type === 2 ? 'TLS 隧道' : '直连'}
+                          {tun?.type === 2 ? (tun.fec_enabled ? 'FEC 隧道' : 'TLS 隧道') : '直连'}
                         </span>
                         <span className="mono text-[11.5px]" style={{ color: 'var(--text-dim)' }}>
                           {tun ? (tun.type === 2 ? 'userspace' : f.engine || tun.engine) : '-'}
@@ -487,7 +494,7 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
                 label:
                   mode === 'direct'
                     ? `${nodeNameOf(t.in_node_id)} (直连)`
-                    : `${t.name} · ${nodeNameOf(t.in_node_id)} → ${nodeNameOf(t.out_node_id)}`,
+                    : `${t.name} · ${nodeNameOf(t.in_node_id)} → ${nodeNameOf(t.out_node_id)}${t.fec_enabled ? ' · FEC' : ''}`,
               }))}
             />
             {tunnelsOfMode(mode).length === 0 && (
@@ -608,7 +615,11 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
                 className="flex items-center justify-between p-3 border rounded-[3px] text-[12.5px]"
                 style={{ background: 'var(--bg-soft)', borderColor: 'var(--border)' }}
               >
-                <span className="mono">{r.target}</span>
+                <span className="flex flex-col min-w-0">
+                  {r.label && <span className="text-[11.5px]" style={{ color: 'var(--text-faint)' }}>{r.label}</span>}
+                  <span className="mono truncate">{r.target}</span>
+                  {r.note && <span className="text-[11px]" style={{ color: 'var(--text-faint)' }}>{r.note}</span>}
+                </span>
                 {r.reachable ? (
                   <span className="af-badge ok mono tnum">{r.latency_ms.toFixed(2)} ms</span>
                 ) : (
