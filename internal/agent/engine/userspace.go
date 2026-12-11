@@ -16,6 +16,7 @@ import (
 	"io"
 	"math/big"
 	"net"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -691,9 +692,41 @@ func dialTLSUpstream(ctx context.Context, target, serverName string, secretHash 
 	return conn, nil
 }
 
+// kcpIdleTimeout bounds how long a relayed connection that rides a KCP session may carry
+// no data in either direction. kcp-go has no FIN and no keepalive: when one side closes
+// (or vanishes) the peer's session is never told, so without this the peer would keep its
+// session -- and the TCP connection to the real target -- open forever.
+// Override with FLUX_KCP_IDLE_TIMEOUT (a Go duration such as "30m"; "0" disables).
+var kcpIdleTimeout = func() time.Duration {
+	if v := strings.TrimSpace(os.Getenv("FLUX_KCP_IDLE_TIMEOUT")); v != "" {
+		if d, err := time.ParseDuration(v); err == nil && d >= 0 {
+			return d
+		}
+	}
+	return 10 * time.Minute
+}()
+
+func isKCPConn(c net.Conn) bool {
+	_, ok := c.(*kcp.UDPSession)
+	return ok
+}
+
 func relayBidirectional(ctx context.Context, client, upstream net.Conn, inCounter, outCounter *atomic.Uint64, limiter *rate.Limiter) {
+	idle := time.Duration(0)
+	if isKCPConn(client) || isKCPConn(upstream) {
+		idle = kcpIdleTimeout
+	}
+	relayBidirectionalIdle(ctx, client, upstream, inCounter, outCounter, limiter, idle)
+}
+
+// relayBidirectionalIdle copies in both directions until both finish. If idle > 0 and no
+// bytes move in either direction for that long, both connections are closed.
+func relayBidirectionalIdle(ctx context.Context, client, upstream net.Conn, inCounter, outCounter *atomic.Uint64, limiter *rate.Limiter, idle time.Duration) {
 	var wg sync.WaitGroup
 	wg.Add(2)
+
+	var lastActive atomic.Int64
+	lastActive.Store(time.Now().UnixNano())
 
 	copyStream := func(dst, src net.Conn, counter *atomic.Uint64) {
 		defer wg.Done()
@@ -701,6 +734,7 @@ func relayBidirectional(ctx context.Context, client, upstream net.Conn, inCounte
 		for {
 			nr, rErr := src.Read(buf)
 			if nr > 0 {
+				lastActive.Store(time.Now().UnixNano())
 				if err := waitLimit(ctx, limiter, nr); err != nil {
 					return
 				}
@@ -721,9 +755,37 @@ func relayBidirectional(ctx context.Context, client, upstream net.Conn, inCounte
 		}
 	}
 
+	done := make(chan struct{})
+	if idle > 0 {
+		go func() {
+			tick := idle / 4
+			if tick > 30*time.Second {
+				tick = 30 * time.Second
+			}
+			if tick < 20*time.Millisecond {
+				tick = 20 * time.Millisecond
+			}
+			t := time.NewTicker(tick)
+			defer t.Stop()
+			for {
+				select {
+				case <-done:
+					return
+				case <-t.C:
+					if time.Since(time.Unix(0, lastActive.Load())) > idle {
+						_ = client.Close()
+						_ = upstream.Close()
+						return
+					}
+				}
+			}
+		}()
+	}
+
 	go copyStream(upstream, client, inCounter)
 	go copyStream(client, upstream, outCounter)
 	wg.Wait()
+	close(done)
 }
 
 func waitLimit(ctx context.Context, limiter *rate.Limiter, n int) error {

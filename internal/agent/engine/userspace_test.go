@@ -2,9 +2,11 @@ package engine
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -357,5 +359,116 @@ func TestUserspaceFECTunnelProbe(t *testing.T) {
 	}
 	if _, err := eng.ProbeTunnel(-401, time.Second); err == nil {
 		t.Fatal("exit rule must not be probe-able")
+	}
+}
+
+func TestRelayIdleTimeoutClosesSilentConnections(t *testing.T) {
+	a1, a2 := net.Pipe() // "client" side: a1 is the relay's end, a2 stays silent
+	b1, b2 := net.Pipe() // "upstream" side
+	defer a2.Close()
+	defer b2.Close()
+
+	var in, out atomic.Uint64
+	finished := make(chan struct{})
+	start := time.Now()
+	go func() {
+		relayBidirectionalIdle(context.Background(), a1, b1, &in, &out, nil, 300*time.Millisecond)
+		close(finished)
+	}()
+
+	select {
+	case <-finished:
+		if d := time.Since(start); d < 250*time.Millisecond {
+			t.Fatalf("closed too early: %v", d)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("silent relay was not closed by the idle timeout")
+	}
+}
+
+func TestRelayIdleTimeoutKeepsActiveConnections(t *testing.T) {
+	a1, a2 := net.Pipe()
+	b1, b2 := net.Pipe()
+	defer a2.Close()
+	defer b2.Close()
+
+	var in, out atomic.Uint64
+	finished := make(chan struct{})
+	go func() {
+		relayBidirectionalIdle(context.Background(), a1, b1, &in, &out, nil, 300*time.Millisecond)
+		close(finished)
+	}()
+	go io.Copy(io.Discard, b2)
+
+	// Send a byte every 100ms for ~900ms: well past the idle window, but never silent.
+	for i := 0; i < 9; i++ {
+		if _, err := a2.Write([]byte{1}); err != nil {
+			t.Fatalf("active relay was closed early: %v", err)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	select {
+	case <-finished:
+		t.Fatal("active relay should still be open")
+	default:
+	}
+}
+
+// Regression: when the player (client) side of a FEC tunnel disconnects, KCP never tells the
+// exit node, so the exit used to hold its TCP connection to the real target forever.
+func TestFECTunnelExitReleasesTargetConnectionAfterEntryGoesAway(t *testing.T) {
+	old := kcpIdleTimeout
+	kcpIdleTimeout = 600 * time.Millisecond
+	defer func() { kcpIdleTimeout = old }()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	closed := make(chan struct{}, 1)
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		_, _ = io.Copy(io.Discard, c) // returns when the exit node closes its end
+		closed <- struct{}{}
+	}()
+
+	eng := NewUserspaceEngine()
+	defer eng.Close()
+	exitPort := reserveFreeUDPPort(t)
+	entryPort := reserveFreeTCPPort(t)
+	mk := func(id int64, role string, in int, target string) protocol.ForwardRule {
+		return protocol.ForwardRule{
+			ID: id, Name: "leak", Engine: protocol.EngineUserspace, Protocol: "tcp",
+			TunnelType: protocol.TunnelTypeTLSTunnel, Role: role, ListenAddr: "127.0.0.1",
+			InPort: in, TargetAddr: target, TLSSecret: "leak-secret",
+			FECEnabled: true, FECDataShards: 10, FECParityShards: 3,
+		}
+	}
+	if err := eng.Apply(mk(-501, protocol.RoleExit, exitPort, ln.Addr().String())); err != nil {
+		t.Fatal(err)
+	}
+	if err := eng.Apply(mk(501, protocol.RoleEntry, entryPort, fmt.Sprintf("127.0.0.1:%d", exitPort))); err != nil {
+		t.Fatal(err)
+	}
+
+	c, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", entryPort), 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Write([]byte("hello")); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	_ = c.Close() // player leaves; the entry drops its KCP session without notifying the exit
+
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("exit node never released its TCP connection to the target (leak)")
 	}
 }
