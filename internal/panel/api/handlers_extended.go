@@ -657,14 +657,15 @@ func (s *Server) handleCreateRedeemCodes(w http.ResponseWriter, r *http.Request)
 		Days        int    `json:"days"`
 		MaxForwards int    `json:"max_forwards"`
 		TunnelID    int64  `json:"tunnel_id"`
+		NodeID      int64  `json:"node_id"`
 		Count       int    `json:"count"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	if req.FlowGB <= 0 && req.Days <= 0 && req.MaxForwards <= 0 && req.TunnelID <= 0 {
-		writeErr(w, http.StatusBadRequest, "at least one benefit (flow_gb, days, max_forwards, or tunnel_id) is required")
+	if req.FlowGB <= 0 && req.Days <= 0 && req.MaxForwards <= 0 && req.TunnelID <= 0 && req.NodeID <= 0 {
+		writeErr(w, http.StatusBadRequest, "at least one benefit (flow_gb, days, max_forwards, or node_id) is required")
 		return
 	}
 	if req.Count <= 0 {
@@ -687,6 +688,7 @@ func (s *Server) handleCreateRedeemCodes(w http.ResponseWriter, r *http.Request)
 			Days:        req.Days,
 			MaxForwards: req.MaxForwards,
 			TunnelID:    req.TunnelID,
+			NodeID:      req.NodeID,
 		}
 		if err := s.gdb.Create(&rc).Error; err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
@@ -768,13 +770,20 @@ func (s *Server) handleRedeem(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 
-		if redeemed.TunnelID > 0 {
-			var ut db.UserTunnel
-			err := tx.Where("user_id = ? AND tunnel_id = ?", claims.UserID, redeemed.TunnelID).First(&ut).Error
+		grantNodeID := redeemed.NodeID
+		if grantNodeID == 0 && redeemed.TunnelID > 0 { // legacy codes: use the tunnel's entry node
+			var legacyTun db.Tunnel
+			if err := tx.First(&legacyTun, redeemed.TunnelID).Error; err == nil {
+				grantNodeID = legacyTun.InNodeID
+			}
+		}
+		if grantNodeID > 0 {
+			var ut db.UserNode
+			err := tx.Where("user_id = ? AND node_id = ?", claims.UserID, grantNodeID).First(&ut).Error
 			if err == gorm.ErrRecordNotFound {
-				ut = db.UserTunnel{
+				ut = db.UserNode{
 					UserID:         claims.UserID,
-					TunnelID:       redeemed.TunnelID,
+					NodeID:         grantNodeID,
 					MaxForwards:    maxInt(redeemed.MaxForwards, 10),
 					FlowLimitBytes: redeemed.FlowGB * 1024 * 1024 * 1024,
 					FlowResetDay:   1,

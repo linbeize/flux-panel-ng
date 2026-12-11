@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"flux-panel-ng/internal/panel/auth"
 	"flux-panel-ng/internal/panel/db"
@@ -171,9 +172,9 @@ func (s *Server) handleDeleteNode(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, "cannot delete node that still has forwarding rules; delete the rules first")
 			return
 		}
-		s.gdb.Where("tunnel_id IN ?", directIDs).Delete(&db.UserTunnel{})
 		s.gdb.Where("id IN ?", directIDs).Delete(&db.Tunnel{})
 	}
+	s.gdb.Where("node_id = ?", id).Delete(&db.UserNode{})
 	if err := s.gdb.Delete(&db.Node{}, id).Error; err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -239,14 +240,29 @@ func (s *Server) handleListTunnels(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
-		var uts []db.UserTunnel
-		s.gdb.Where("user_id = ? AND status = ?", claims.UserID, db.StatusActive).Find(&uts)
-		if len(uts) > 0 {
-			ids := make([]int64, 0, len(uts))
-			for _, ut := range uts {
-				ids = append(ids, ut.TunnelID)
+		// A user may use a direct tunnel when granted its node, and a TLS tunnel
+		// when granted both its entry and exit nodes.
+		var grants []db.UserNode
+		s.gdb.Where("user_id = ? AND status = ?", claims.UserID, db.StatusActive).Find(&grants)
+		if len(grants) > 0 {
+			nowMs := time.Now().UnixMilli()
+			allowed := make(map[int64]bool, len(grants))
+			for _, g := range grants {
+				if g.ExpTime == 0 || g.ExpTime > nowMs {
+					allowed[g.NodeID] = true
+				}
 			}
-			s.gdb.Where("id IN ? AND status = ?", ids, db.StatusActive).Order("id ASC").Find(&tunnels)
+			var all []db.Tunnel
+			s.gdb.Where("status = ?", db.StatusActive).Order("id ASC").Find(&all)
+			for _, t := range all {
+				if !allowed[t.InNodeID] {
+					continue
+				}
+				if t.Type != db.TunnelTypeDirect && !allowed[t.OutNodeID] {
+					continue
+				}
+				tunnels = append(tunnels, t)
+			}
 		}
 	}
 	writeJSON(w, http.StatusOK, tunnels)
@@ -454,7 +470,6 @@ func (s *Server) handleDeleteTunnel(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "cannot delete tunnel with existing forwards")
 		return
 	}
-	s.gdb.Where("tunnel_id = ?", id).Delete(&db.UserTunnel{})
 	if err := s.gdb.Delete(&db.Tunnel{}, id).Error; err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -609,6 +624,7 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 	s.svc.PauseUserForwards(id)
 	s.gdb.Where("user_id = ?", id).Delete(&db.Forward{})
 	s.gdb.Where("user_id = ?", id).Delete(&db.UserTunnel{})
+	s.gdb.Where("user_id = ?", id).Delete(&db.UserNode{})
 	if err := s.gdb.Delete(&db.User{}, id).Error; err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -617,10 +633,10 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// --- UserTunnels ---
+// --- UserNodes (per-node permissions + quota) ---
 
-func (s *Server) handleListUserTunnels(w http.ResponseWriter, r *http.Request) {
-	var items []db.UserTunnel
+func (s *Server) handleListUserNodes(w http.ResponseWriter, r *http.Request) {
+	var items []db.UserNode
 	q := s.gdb.Order("id ASC")
 	if uid := r.URL.Query().Get("user_id"); uid != "" {
 		q = q.Where("user_id = ?", uid)
@@ -632,10 +648,10 @@ func (s *Server) handleListUserTunnels(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, items)
 }
 
-func (s *Server) handleCreateUserTunnel(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleCreateUserNode(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		UserID         int64 `json:"user_id"`
-		TunnelID       int64 `json:"tunnel_id"`
+		NodeID         int64 `json:"node_id"`
 		SpeedLimitID   int64 `json:"speed_limit_id"`
 		MaxForwards    int   `json:"max_forwards"`
 		FlowLimitBytes int64 `json:"flow_limit_bytes"`
@@ -646,16 +662,30 @@ func (s *Server) handleCreateUserTunnel(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	if req.UserID <= 0 || req.TunnelID <= 0 {
-		writeErr(w, http.StatusBadRequest, "user_id and tunnel_id are required")
+	if req.UserID <= 0 || req.NodeID <= 0 {
+		writeErr(w, http.StatusBadRequest, "user_id and node_id are required")
+		return
+	}
+	var n int64
+	s.gdb.Model(&db.Node{}).Where("id = ?", req.NodeID).Count(&n)
+	if n == 0 {
+		writeErr(w, http.StatusBadRequest, "node not found")
+		return
+	}
+	s.gdb.Model(&db.UserNode{}).Where("user_id = ? AND node_id = ?", req.UserID, req.NodeID).Count(&n)
+	if n > 0 {
+		writeErr(w, http.StatusBadRequest, "user already has permission for this node")
 		return
 	}
 	if req.MaxForwards <= 0 {
 		req.MaxForwards = 10
 	}
-	ut := db.UserTunnel{
+	if req.FlowResetDay <= 0 {
+		req.FlowResetDay = 1
+	}
+	un := db.UserNode{
 		UserID:         req.UserID,
-		TunnelID:       req.TunnelID,
+		NodeID:         req.NodeID,
 		SpeedLimitID:   req.SpeedLimitID,
 		MaxForwards:    req.MaxForwards,
 		FlowLimitBytes: req.FlowLimitBytes,
@@ -663,22 +693,22 @@ func (s *Server) handleCreateUserTunnel(w http.ResponseWriter, r *http.Request) 
 		ExpTime:        req.ExpTime,
 		Status:         db.StatusActive,
 	}
-	if err := s.gdb.Create(&ut).Error; err != nil {
+	if err := s.gdb.Create(&un).Error; err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusCreated, ut)
+	writeJSON(w, http.StatusCreated, un)
 }
 
-func (s *Server) handleUpdateUserTunnel(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleUpdateUserNode(w http.ResponseWriter, r *http.Request) {
 	id, err := parseIDParam(r)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid id")
 		return
 	}
-	var ut db.UserTunnel
-	if err := s.gdb.First(&ut, id).Error; err != nil {
-		writeErr(w, http.StatusNotFound, "user_tunnel not found")
+	var un db.UserNode
+	if err := s.gdb.First(&un, id).Error; err != nil {
+		writeErr(w, http.StatusNotFound, "user_node not found")
 		return
 	}
 	var req struct {
@@ -695,55 +725,49 @@ func (s *Server) handleUpdateUserTunnel(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if req.SpeedLimitID != nil {
-		ut.SpeedLimitID = *req.SpeedLimitID
+		un.SpeedLimitID = *req.SpeedLimitID
 	}
 	if req.MaxForwards != nil {
-		ut.MaxForwards = *req.MaxForwards
+		un.MaxForwards = *req.MaxForwards
 	}
 	if req.FlowLimitBytes != nil {
-		ut.FlowLimitBytes = *req.FlowLimitBytes
+		un.FlowLimitBytes = *req.FlowLimitBytes
 	}
 	if req.FlowResetDay != nil {
-		ut.FlowResetDay = *req.FlowResetDay
+		un.FlowResetDay = *req.FlowResetDay
 	}
 	if req.ExpTime != nil {
-		ut.ExpTime = *req.ExpTime
+		un.ExpTime = *req.ExpTime
 	}
 	if req.Status != nil {
-		ut.Status = *req.Status
-		if ut.Status == db.StatusDisabled {
-			s.svc.PauseUserTunnelForwards(ut.UserID, ut.TunnelID)
+		un.Status = *req.Status
+		if un.Status == db.StatusDisabled {
+			s.svc.PauseUserNodeForwards(un.UserID, un.NodeID, false)
 		}
 	}
 	if req.ResetFlow {
-		ut.InFlow = 0
-		ut.OutFlow = 0
+		un.InFlow = 0
+		un.OutFlow = 0
 	}
-	if err := s.gdb.Save(&ut).Error; err != nil {
+	if err := s.gdb.Save(&un).Error; err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	var tun db.Tunnel
-	if err := s.gdb.First(&tun, ut.TunnelID).Error; err == nil {
-		s.svc.ResyncNode(tun.InNodeID)
-		if tun.OutNodeID > 0 {
-			s.svc.ResyncNode(tun.OutNodeID)
-		}
-	}
-	writeJSON(w, http.StatusOK, ut)
+	s.svc.ResyncNode(un.NodeID)
+	writeJSON(w, http.StatusOK, un)
 }
 
-func (s *Server) handleDeleteUserTunnel(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleDeleteUserNode(w http.ResponseWriter, r *http.Request) {
 	id, err := parseIDParam(r)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid id")
 		return
 	}
-	var ut db.UserTunnel
-	if err := s.gdb.First(&ut, id).Error; err == nil {
-		s.svc.PauseUserTunnelForwards(ut.UserID, ut.TunnelID)
+	var un db.UserNode
+	if err := s.gdb.First(&un, id).Error; err == nil {
+		s.svc.PauseUserNodeForwards(un.UserID, un.NodeID, false)
 	}
-	if err := s.gdb.Delete(&db.UserTunnel{}, id).Error; err != nil {
+	if err := s.gdb.Delete(&db.UserNode{}, id).Error; err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}

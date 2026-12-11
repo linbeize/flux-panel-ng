@@ -43,14 +43,14 @@ func (s *ForwardService) runSchedulerTick() {
 		}
 	}
 
-	// 2. Check expired user-tunnels
-	var expiredUTs []db.UserTunnel
+	// 2. Check expired user-node grants
+	var expiredUTs []db.UserNode
 	if err := s.gdb.Where("status = ? AND exp_time > 0 AND exp_time < ?",
 		db.StatusActive, nowMs).Find(&expiredUTs).Error; err == nil {
 		for _, ut := range expiredUTs {
-			log.Printf("[scheduler] user_tunnel #%d expired, disabling", ut.ID)
-			_ = s.gdb.Model(&db.UserTunnel{}).Where("id = ?", ut.ID).Update("status", db.StatusDisabled).Error
-			s.PauseUserTunnelForwards(ut.UserID, ut.TunnelID)
+			log.Printf("[scheduler] user_node #%d expired, disabling", ut.ID)
+			_ = s.gdb.Model(&db.UserNode{}).Where("id = ?", ut.ID).Update("status", db.StatusDisabled).Error
+			s.PauseUserNodeForwards(ut.UserID, ut.NodeID, false)
 		}
 	}
 
@@ -66,11 +66,11 @@ func (s *ForwardService) runSchedulerTick() {
 		}
 	}
 
-	// 4. Monthly traffic reset for user-tunnels
-	var resetUTs []db.UserTunnel
+	// 4. Monthly traffic reset for user-node grants
+	var resetUTs []db.UserNode
 	if err := s.gdb.Where("flow_reset_day = ? AND last_reset_month <> ?", day, monthKey).Find(&resetUTs).Error; err == nil {
 		for _, ut := range resetUTs {
-			_ = s.gdb.Model(&db.UserTunnel{}).Where("id = ?", ut.ID).Updates(map[string]any{
+			_ = s.gdb.Model(&db.UserNode{}).Where("id = ?", ut.ID).Updates(map[string]any{
 				"in_flow":          0,
 				"out_flow":         0,
 				"last_reset_month": monthKey,

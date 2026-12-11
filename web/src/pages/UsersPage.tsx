@@ -4,7 +4,7 @@ import { apiFetch, formatBytes } from '../api';
 import { Modal } from '../components/Modal';
 import { Select } from '../components/Select';
 import { Topbar } from '../components/Topbar';
-import { RedeemCodeItem, SpeedLimit, Tunnel, User, UserTunnel } from '../types';
+import { NodeItem, RedeemCodeItem, SpeedLimit, User, UserNode } from '../types';
 import { ThemeMode } from '../App';
 
 interface Props {
@@ -18,8 +18,8 @@ interface Props {
 export const UsersPage: React.FC<Props> = ({ topbar }) => {
   const [subTab, setSubTab] = useState<'users' | 'redeem'>('users');
   const [users, setUsers] = useState<User[]>([]);
-  const [tunnels, setTunnels] = useState<Tunnel[]>([]);
-  const [userTunnels, setUserTunnels] = useState<UserTunnel[]>([]);
+  const [nodes, setNodes] = useState<NodeItem[]>([]);
+  const [userNodes, setUserNodes] = useState<UserNode[]>([]);
   const [limits, setLimits] = useState<SpeedLimit[]>([]);
   const [codes, setCodes] = useState<RedeemCodeItem[]>([]);
   const [error, setError] = useState('');
@@ -33,7 +33,7 @@ export const UsersPage: React.FC<Props> = ({ topbar }) => {
 
   const [grantOpen, setGrantOpen] = useState(false);
   const [grantUserId, setGrantUserId] = useState(0);
-  const [grantTunnelId, setGrantTunnelId] = useState(0);
+  const [grantNodeId, setGrantNodeId] = useState(0);
   const [grantLimitId, setGrantLimitId] = useState(0);
   const [grantFlowGB, setGrantFlowGB] = useState(100);
 
@@ -42,21 +42,21 @@ export const UsersPage: React.FC<Props> = ({ topbar }) => {
   const [rcFlowGB, setRcFlowGB] = useState(100);
   const [rcDays, setRcDays] = useState(30);
   const [rcMaxFwd, setRcMaxFwd] = useState(5);
-  const [rcTunnelId, setRcTunnelId] = useState(0);
+  const [rcNodeId, setRcNodeId] = useState(0);
   const [rcCount, setRcCount] = useState(1);
 
   const load = async () => {
     try {
       const [u, t, ut, sl, rc] = await Promise.all([
         apiFetch<User[]>('/api/v1/users'),
-        apiFetch<Tunnel[]>('/api/v1/tunnels'),
-        apiFetch<UserTunnel[]>('/api/v1/user-tunnels'),
+        apiFetch<NodeItem[]>('/api/v1/nodes'),
+        apiFetch<UserNode[]>('/api/v1/user-nodes'),
         apiFetch<SpeedLimit[]>('/api/v1/speed-limits'),
         apiFetch<RedeemCodeItem[]>('/api/v1/redeem-codes'),
       ]);
       setUsers(u || []);
-      setTunnels(t || []);
-      setUserTunnels(ut || []);
+      setNodes(t || []);
+      setUserNodes(ut || []);
       setLimits(sl || []);
       setCodes(rc || []);
     } catch (err: any) {
@@ -92,15 +92,15 @@ export const UsersPage: React.FC<Props> = ({ topbar }) => {
     }
   };
 
-  const handleGrantTunnel = async (e: React.FormEvent) => {
+  const handleGrantNode = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     try {
-      await apiFetch('/api/v1/user-tunnels', {
+      await apiFetch('/api/v1/user-nodes', {
         method: 'POST',
         body: JSON.stringify({
           user_id: Number(grantUserId),
-          tunnel_id: Number(grantTunnelId),
+          node_id: Number(grantNodeId),
           speed_limit_id: Number(grantLimitId),
           max_forwards: 10,
           flow_limit_bytes: grantFlowGB > 0 ? grantFlowGB * 1024 * 1024 * 1024 : 0,
@@ -126,7 +126,7 @@ export const UsersPage: React.FC<Props> = ({ topbar }) => {
 
   const handleRevokeUT = async (id: number) => {
     try {
-      await apiFetch(`/api/v1/user-tunnels/${id}`, { method: 'DELETE' });
+      await apiFetch(`/api/v1/user-nodes/${id}`, { method: 'DELETE' });
       await load();
     } catch (err: any) {
       setError(err.message);
@@ -144,7 +144,7 @@ export const UsersPage: React.FC<Props> = ({ topbar }) => {
           flow_gb: Number(rcFlowGB),
           days: Number(rcDays),
           max_forwards: Number(rcMaxFwd),
-          tunnel_id: Number(rcTunnelId),
+          node_id: Number(rcNodeId),
           count: Number(rcCount),
         }),
       });
@@ -174,7 +174,7 @@ export const UsersPage: React.FC<Props> = ({ topbar }) => {
     <>
       <Topbar
         title="用户与兑换码"
-        subtitle="管理子用户账号配额、隧道权限以及批量生成套餐兑换码"
+        subtitle="管理子用户账号配额、节点权限以及批量生成套餐兑换码"
         actions={
           <div className="flex items-center gap-2">
             <div className="af-seg">
@@ -210,13 +210,13 @@ export const UsersPage: React.FC<Props> = ({ topbar }) => {
                   <th>用户名</th>
                   <th>角色</th>
                   <th>已用流量 / 限额</th>
-                  <th>已授权隧道</th>
+                  <th>已授权节点</th>
                   <th className="text-right">操作</th>
                 </tr>
               </thead>
               <tbody>
                 {users.map((u) => {
-                  const uts = userTunnels.filter((x) => x.user_id === u.id);
+                  const uts = userNodes.filter((x) => x.user_id === u.id);
                   return (
                     <tr key={u.id} className={u.status === 1 ? 'rs-ok' : 'rs-off'}>
                       <td className="font-semibold text-[13px]">{u.username}</td>
@@ -233,7 +233,7 @@ export const UsersPage: React.FC<Props> = ({ topbar }) => {
                         <div className="flex flex-wrap gap-1.5">
                           {uts.map((ut) => {
                             const tunName =
-                              tunnels.find((t) => t.id === ut.tunnel_id)?.name || `#${ut.tunnel_id}`;
+                              nodes.find((n) => n.id === ut.node_id)?.name || `#${ut.node_id}`;
                             return (
                               <span key={ut.id} className="af-badge">
                                 {tunName}
@@ -260,13 +260,13 @@ export const UsersPage: React.FC<Props> = ({ topbar }) => {
                             <button
                               onClick={() => {
                                 setGrantUserId(u.id);
-                                setGrantTunnelId(tunnels[0]?.id || 0);
+                                setGrantNodeId(nodes[0]?.id || 0);
                                 setGrantLimitId(0);
                                 setGrantOpen(true);
                               }}
                               className="af-btn af-btn-outline af-btn-sm"
                             >
-                              <Shield className="h-3 w-3" /> 授权隧道
+                              <Shield className="h-3 w-3" /> 授权节点
                             </button>
                             <button
                               onClick={() => handleDeleteUser(u.id)}
@@ -381,14 +381,14 @@ export const UsersPage: React.FC<Props> = ({ topbar }) => {
         </form>
       </Modal>
 
-      <Modal open={grantOpen} title="授权用户隧道" onClose={() => setGrantOpen(false)}>
-        <form onSubmit={handleGrantTunnel} className="space-y-4">
+      <Modal open={grantOpen} title="授权用户节点" onClose={() => setGrantOpen(false)}>
+        <form onSubmit={handleGrantNode} className="space-y-4">
           <div>
-            <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>选择隧道</label>
+            <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>选择节点</label>
             <Select
-              value={grantTunnelId}
-              onChange={(v) => setGrantTunnelId(Number(v))}
-              options={tunnels.map((t) => ({ value: t.id, label: t.name }))}
+              value={grantNodeId}
+              onChange={(v) => setGrantNodeId(Number(v))}
+              options={nodes.map((n) => ({ value: n.id, label: n.name }))}
             />
           </div>
           <div>
@@ -403,7 +403,7 @@ export const UsersPage: React.FC<Props> = ({ topbar }) => {
             />
           </div>
           <div>
-            <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>隧道流量配额 (GB, 0=不限)</label>
+            <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>节点流量配额 (GB, 0=不限)</label>
             <input type="number" value={grantFlowGB} onChange={(e) => setGrantFlowGB(Number(e.target.value))} min={0} className="af-input mono tnum" />
           </div>
           <div className="flex justify-end gap-2 pt-2 border-t" style={{ borderColor: 'var(--border-soft)' }}>
@@ -440,13 +440,13 @@ export const UsersPage: React.FC<Props> = ({ topbar }) => {
             </div>
           </div>
           <div>
-            <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>附带授权隧道 (可选)</label>
+            <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>附带授权节点 (可选)</label>
             <Select
-              value={rcTunnelId}
-              onChange={(v) => setRcTunnelId(Number(v))}
+              value={rcNodeId}
+              onChange={(v) => setRcNodeId(Number(v))}
               options={[
-                { value: 0, label: '不绑定隧道' },
-                ...tunnels.map((t) => ({ value: t.id, label: t.name })),
+                { value: 0, label: '不绑定节点' },
+                ...nodes.map((n) => ({ value: n.id, label: n.name })),
               ]}
             />
           </div>

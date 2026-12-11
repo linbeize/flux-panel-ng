@@ -134,7 +134,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	} else {
 		s.gdb.Model(&db.Forward{}).Where("user_id = ?", claims.UserID).Count(&totalForwards)
 		s.gdb.Model(&db.Forward{}).Where("user_id = ? AND status = ?", claims.UserID, db.StatusActive).Count(&activeForwards)
-		s.gdb.Model(&db.UserTunnel{}).Where("user_id = ?", claims.UserID).Count(&totalTunnels)
+		s.gdb.Model(&db.UserNode{}).Where("user_id = ?", claims.UserID).Count(&totalTunnels)
 	}
 
 	var usr db.User

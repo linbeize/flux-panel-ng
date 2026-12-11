@@ -98,12 +98,12 @@ func (s *ForwardService) BuildRulesForNode(nodeID int64) ([]protocol.ForwardRule
 		}
 	}
 
-	var uts []db.UserTunnel
+	var uts []db.UserNode
 	_ = s.gdb.Find(&uts).Error
 	utSpeed := make(map[string]int)
 	for _, ut := range uts {
 		if ut.SpeedLimitID > 0 {
-			key := fmt.Sprintf("%d:%d", ut.UserID, ut.TunnelID)
+			key := fmt.Sprintf("%d:%d", ut.UserID, ut.NodeID)
 			utSpeed[key] = speedMap[ut.SpeedLimitID]
 		}
 	}
@@ -114,7 +114,7 @@ func (s *ForwardService) BuildRulesForNode(nodeID int64) ([]protocol.ForwardRule
 		if !ok || t.Status != db.StatusActive {
 			continue
 		}
-		mbps := utSpeed[fmt.Sprintf("%d:%d", f.UserID, f.TunnelID)]
+		mbps := utSpeed[fmt.Sprintf("%d:%d", f.UserID, t.InNodeID)]
 
 		if t.InNodeID == nodeID {
 			if t.Type == protocol.TunnelTypeTLSTunnel {
@@ -237,8 +237,8 @@ func (s *ForwardService) OnFlowReport(nodeID int64, report protocol.FlowReportPa
 			"out_flow": gorm.Expr("out_flow + ?", outAdd),
 		}).Error
 
-		_ = s.gdb.Model(&db.UserTunnel{}).
-			Where("user_id = ? AND tunnel_id = ?", fwd.UserID, fwd.TunnelID).
+		_ = s.gdb.Model(&db.UserNode{}).
+			Where("user_id = ? AND node_id = ?", fwd.UserID, tun.InNodeID).
 			Updates(map[string]any{
 				"in_flow":  gorm.Expr("in_flow + ?", inAdd),
 				"out_flow": gorm.Expr("out_flow + ?", outAdd),
@@ -284,11 +284,10 @@ func (s *ForwardService) OnFlowReport(nodeID int64, report protocol.FlowReportPa
 				s.PauseUserForwards(usr.ID)
 				continue
 			}
-			var ut db.UserTunnel
-			if err := s.gdb.Where("user_id = ? AND tunnel_id = ?", fwd.UserID, fwd.TunnelID).First(&ut).Error; err == nil {
+			if ut, err := s.entryGrant(fwd.UserID, tun); err == nil {
 				if ut.FlowLimitBytes > 0 && (ut.InFlow+ut.OutFlow) >= ut.FlowLimitBytes {
-					log.Printf("[quota] user #%d exceeded tunnel #%d limit, pausing tunnel forwards", usr.ID, tun.ID)
-					s.PauseUserTunnelForwards(usr.ID, tun.ID)
+					log.Printf("[quota] user #%d exceeded node #%d limit, pausing its forwards", usr.ID, tun.InNodeID)
+					s.PauseUserNodeForwards(usr.ID, tun.InNodeID, true)
 				}
 			}
 		}
@@ -341,23 +340,20 @@ func (s *ForwardService) CreateForward(userID int64, isAdmin bool, req CreateFor
 	}
 
 	if !isAdmin {
-		var ut db.UserTunnel
-		if err := s.gdb.Where("user_id = ? AND tunnel_id = ?", userID, tun.ID).First(&ut).Error; err != nil {
-			return nil, errors.New("no permission for selected tunnel")
-		}
-		if ut.Status != db.StatusActive {
-			return nil, errors.New("tunnel permission is disabled")
-		}
-		if ut.ExpTime > 0 && time.Now().UnixMilli() > ut.ExpTime {
-			return nil, errors.New("tunnel permission has expired")
+		ut, err := s.checkNodeAccess(userID, tun)
+		if err != nil {
+			return nil, err
 		}
 		if ut.FlowLimitBytes > 0 && (ut.InFlow+ut.OutFlow) >= ut.FlowLimitBytes {
-			return nil, errors.New("tunnel traffic quota exceeded")
+			return nil, errors.New("node traffic quota exceeded")
 		}
 		var utFwdCount int64
-		s.gdb.Model(&db.Forward{}).Where("user_id = ? AND tunnel_id = ?", userID, tun.ID).Count(&utFwdCount)
+		s.gdb.Table("forwards").
+			Joins("JOIN tunnels ON tunnels.id = forwards.tunnel_id").
+			Where("forwards.user_id = ? AND tunnels.in_node_id = ?", userID, tun.InNodeID).
+			Count(&utFwdCount)
 		if ut.MaxForwards > 0 && int(utFwdCount) >= ut.MaxForwards {
-			return nil, fmt.Errorf("tunnel max forwards limit (%d) reached", ut.MaxForwards)
+			return nil, fmt.Errorf("node max forwards limit (%d) reached", ut.MaxForwards)
 		}
 	}
 
@@ -563,14 +559,12 @@ func (s *ForwardService) ToggleForward(userID int64, isAdmin bool, id int64) (*d
 				return nil, errors.New("account traffic quota exceeded")
 			}
 		}
-		var ut db.UserTunnel
-		if err := s.gdb.Where("user_id = ? AND tunnel_id = ?", fwd.UserID, tun.ID).First(&ut).Error; err == nil {
-			if ut.Status != db.StatusActive || (ut.ExpTime > 0 && time.Now().UnixMilli() > ut.ExpTime) {
-				return nil, errors.New("tunnel permission expired or disabled")
-			}
-			if ut.FlowLimitBytes > 0 && (ut.InFlow+ut.OutFlow) >= ut.FlowLimitBytes {
-				return nil, errors.New("tunnel traffic quota exceeded")
-			}
+		ut, err := s.checkNodeAccess(fwd.UserID, tun)
+		if err != nil {
+			return nil, err
+		}
+		if ut.FlowLimitBytes > 0 && (ut.InFlow+ut.OutFlow) >= ut.FlowLimitBytes {
+			return nil, errors.New("node traffic quota exceeded")
 		}
 	}
 
@@ -659,8 +653,7 @@ func (s *ForwardService) ResyncNode(nodeID int64) {
 
 func (s *ForwardService) pushForwardRule(fwd db.Forward, tun db.Tunnel) error {
 	var mbps int
-	var ut db.UserTunnel
-	if err := s.gdb.Where("user_id = ? AND tunnel_id = ?", fwd.UserID, fwd.TunnelID).First(&ut).Error; err == nil && ut.SpeedLimitID > 0 {
+	if ut, err := s.entryGrant(fwd.UserID, tun); err == nil && ut.SpeedLimitID > 0 {
 		var sl db.SpeedLimit
 		if err := s.gdb.First(&sl, ut.SpeedLimitID).Error; err == nil && sl.Status == db.StatusActive {
 			mbps = sl.SpeedMbps

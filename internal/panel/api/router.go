@@ -94,10 +94,10 @@ func NewRouter(gdb *gorm.DB, authMgr *auth.Manager, h *hub.Hub, svc *service.For
 	mux.HandleFunc("PUT /api/v1/users/{id}", authMgr.RequireAdmin(s.handleUpdateUser))
 	mux.HandleFunc("DELETE /api/v1/users/{id}", authMgr.RequireAdmin(s.handleDeleteUser))
 
-	mux.HandleFunc("GET /api/v1/user-tunnels", authMgr.RequireAdmin(s.handleListUserTunnels))
-	mux.HandleFunc("POST /api/v1/user-tunnels", authMgr.RequireAdmin(s.handleCreateUserTunnel))
-	mux.HandleFunc("PUT /api/v1/user-tunnels/{id}", authMgr.RequireAdmin(s.handleUpdateUserTunnel))
-	mux.HandleFunc("DELETE /api/v1/user-tunnels/{id}", authMgr.RequireAdmin(s.handleDeleteUserTunnel))
+	mux.HandleFunc("GET /api/v1/user-nodes", authMgr.RequireAdmin(s.handleListUserNodes))
+	mux.HandleFunc("POST /api/v1/user-nodes", authMgr.RequireAdmin(s.handleCreateUserNode))
+	mux.HandleFunc("PUT /api/v1/user-nodes/{id}", authMgr.RequireAdmin(s.handleUpdateUserNode))
+	mux.HandleFunc("DELETE /api/v1/user-nodes/{id}", authMgr.RequireAdmin(s.handleDeleteUserNode))
 
 	// Speed limits (admin-only)
 	mux.HandleFunc("GET /api/v1/speed-limits", authMgr.RequireAdmin(s.handleListSpeedLimits))

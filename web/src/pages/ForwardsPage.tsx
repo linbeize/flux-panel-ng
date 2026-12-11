@@ -42,6 +42,12 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
   const [editing, setEditing] = useState<Forward | null>(null);
   const [name, setName] = useState('');
   const [tunnelId, setTunnelId] = useState(0);
+  const [mode, setMode] = useState<'direct' | 'tunnel'>('direct');
+  const tunnelsOfMode = (m: 'direct' | 'tunnel') => tunnels.filter((t) => (m === 'direct' ? t.type === 1 : t.type === 2));
+  const switchMode = (m: 'direct' | 'tunnel') => {
+    setMode(m);
+    setTunnelId(tunnelsOfMode(m)[0]?.id || 0);
+  };
   const [inPort, setInPort] = useState('');
   const [outPort, setOutPort] = useState(0);
   const [remoteAddr, setRemoteAddr] = useState('');
@@ -97,7 +103,9 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
   const openCreate = () => {
     setEditing(null);
     setName('');
-    setTunnelId(tunnels[0]?.id || 0);
+    const firstMode: 'direct' | 'tunnel' = tunnelsOfMode('direct').length > 0 ? 'direct' : 'tunnel';
+    setMode(firstMode);
+    setTunnelId(tunnelsOfMode(firstMode)[0]?.id || 0);
     setInPort('');
     setOutPort(0);
     setRemoteAddr('');
@@ -108,6 +116,7 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
   const openClone = (f: Forward) => {
     setEditing(null);
     setName(`${f.name} (副本)`);
+    setMode(tunnelById(f.tunnel_id)?.type === 2 ? 'tunnel' : 'direct');
     setTunnelId(f.tunnel_id);
     setInPort('');
     setOutPort(0);
@@ -119,6 +128,7 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
   const openEdit = (f: Forward) => {
     setEditing(f);
     setName(f.name);
+    setMode(tunnelById(f.tunnel_id)?.type === 2 ? 'tunnel' : 'direct');
     setTunnelId(f.tunnel_id);
     setInPort(String(f.in_port));
     setOutPort(f.out_port);
@@ -435,17 +445,35 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
             />
           </div>
           <div>
-            <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>
-              所属隧道
-            </label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-[12px] font-medium" style={{ color: 'var(--text-dim)' }}>
+                转发方式
+              </label>
+              <div className="af-seg">
+                <button type="button" className={mode === 'direct' ? 'active' : ''} onClick={() => switchMode('direct')}>
+                  直连
+                </button>
+                <button type="button" className={mode === 'tunnel' ? 'active' : ''} onClick={() => switchMode('tunnel')}>
+                  隧道
+                </button>
+              </div>
+            </div>
             <Select
               value={tunnelId}
               onChange={(v) => setTunnelId(Number(v))}
-              options={tunnels.map((t) => ({
+              options={tunnelsOfMode(mode).map((t) => ({
                 value: t.id,
-                label: t.type === 1 ? `${t.name} · 直连` : `${t.name} · ${nodeNameOf(t.in_node_id)} → ${nodeNameOf(t.out_node_id)}`,
+                label:
+                  mode === 'direct'
+                    ? `${nodeNameOf(t.in_node_id)} (直连)`
+                    : `${t.name} · ${nodeNameOf(t.in_node_id)} → ${nodeNameOf(t.out_node_id)}`,
               }))}
             />
+            {tunnelsOfMode(mode).length === 0 && (
+              <div className="text-[11.5px] mt-1" style={{ color: 'var(--text-faint)' }}>
+                {mode === 'direct' ? '暂无可用节点，请联系管理员授权' : '暂无可用隧道（需入口与出口节点均已授权）'}
+              </div>
+            )}
           </div>
           {selectedTunnel?.type !== 2 && (
             <div>

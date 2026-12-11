@@ -72,10 +72,10 @@ export interface Forward {
   created_at: string;
 }
 
-export interface UserTunnel {
+export interface UserNode {
   id: number;
   user_id: number;
-  tunnel_id: number;
+  node_id: number;
   speed_limit_id: number;
   max_forwards: number;
   flow_limit_bytes: number;
@@ -223,6 +223,7 @@ export interface RedeemCodeItem {
   days: number;
   max_forwards: number;
   tunnel_id: number;
+  node_id: number;
   used_by: number;
   used_by_name: string;
   used_at: string | null;

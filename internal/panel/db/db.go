@@ -44,6 +44,7 @@ func Open(dbPath string) (*gorm.DB, error) {
 		&Node{},
 		&Tunnel{},
 		&UserTunnel{},
+		&UserNode{},
 		&Forward{},
 		&SpeedLimit{},
 		&FlowStat{},
@@ -63,6 +64,9 @@ func Open(dbPath string) (*gorm.DB, error) {
 	}
 	if err := EnsureAllDirectTunnels(gdb); err != nil {
 		return nil, fmt.Errorf("backfill direct tunnels: %w", err)
+	}
+	if err := MigrateUserTunnelsToNodes(gdb); err != nil {
+		return nil, fmt.Errorf("migrate user tunnels: %w", err)
 	}
 
 	return gdb, nil

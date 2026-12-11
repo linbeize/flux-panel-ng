@@ -182,7 +182,8 @@ type RedeemCode struct {
 	FlowGB      int64      `gorm:"not null;default:0" json:"flow_gb"`
 	Days        int        `gorm:"not null;default:0" json:"days"`
 	MaxForwards int        `gorm:"not null;default:0" json:"max_forwards"`
-	TunnelID    int64      `gorm:"not null;default:0" json:"tunnel_id"`
+	TunnelID    int64      `gorm:"not null;default:0" json:"tunnel_id"` // legacy: resolved to the tunnel's entry node
+	NodeID      int64      `gorm:"not null;default:0" json:"node_id"`
 	UsedBy      int64      `gorm:"not null;default:0" json:"used_by"`
 	UsedByName  string     `gorm:"size:100;not null;default:''" json:"used_by_name"`
 	UsedAt      *time.Time `json:"used_at"`
