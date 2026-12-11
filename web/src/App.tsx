@@ -156,10 +156,10 @@ export const App: React.FC = () => {
 
   const mainNav: { id: TabId; label: string; icon: React.ReactNode }[] = [
     { id: 'dashboard', label: '概览', icon: <LayoutDashboard className="h-[17px] w-[17px]" strokeWidth={1.65} /> },
+    { id: 'forwards', label: '转发规则', icon: <ArrowRightLeft className="h-[17px] w-[17px]" strokeWidth={1.65} /> },
     { id: 'nodes', label: '节点', icon: <Server className="h-[17px] w-[17px]" strokeWidth={1.65} /> },
     { id: 'traceroute', label: '路由测试', icon: <Route className="h-[17px] w-[17px]" strokeWidth={1.65} /> },
     { id: 'tunnels', label: '隧道', icon: <GitBranch className="h-[17px] w-[17px]" strokeWidth={1.65} /> },
-    { id: 'forwards', label: '转发规则', icon: <ArrowRightLeft className="h-[17px] w-[17px]" strokeWidth={1.65} /> },
     { id: 'stats', label: '流量统计', icon: <BarChart3 className="h-[17px] w-[17px]" strokeWidth={1.65} /> },
   ];
 
