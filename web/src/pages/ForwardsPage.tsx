@@ -51,7 +51,7 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
   const [inPort, setInPort] = useState('');
   const [outPort, setOutPort] = useState(0);
   const [remoteAddr, setRemoteAddr] = useState('');
-  const [fwdEngine, setFwdEngine] = useState('');
+  const [fwdEngine, setFwdEngine] = useState('auto');
 
   const [importOpen, setImportOpen] = useState(false);
   const [importJSON, setImportJSON] = useState('');
@@ -109,7 +109,7 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
     setInPort('');
     setOutPort(0);
     setRemoteAddr('');
-    setFwdEngine('');
+    setFwdEngine('auto');
     setOpen(true);
   };
 
@@ -121,7 +121,7 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
     setInPort('');
     setOutPort(0);
     setRemoteAddr(f.remote_addr);
-    setFwdEngine(f.engine || '');
+    setFwdEngine(f.engine || tunnelById(f.tunnel_id)?.engine || 'auto');
     setOpen(true);
   };
 
@@ -133,7 +133,7 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
     setInPort(String(f.in_port));
     setOutPort(f.out_port);
     setRemoteAddr(f.remote_addr);
-    setFwdEngine(f.engine || '');
+    setFwdEngine(f.engine || tunnelById(f.tunnel_id)?.engine || 'auto');
     setOpen(true);
   };
 
@@ -148,7 +148,7 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
         in_port: parsedPort,
         out_port: Number(outPort),
         remote_addr: remoteAddr,
-        engine: selectedTunnel?.type === 2 ? '' : fwdEngine,
+        engine: selectedTunnel?.type === 2 ? '' : fwdEngine || 'auto',
       });
       if (editing) {
         await apiFetch(`/api/v1/forwards/${editing.id}`, { method: 'PUT', body });
@@ -484,7 +484,6 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
                 value={fwdEngine}
                 onChange={(v) => setFwdEngine(String(v))}
                 options={[
-                  { value: '', label: `跟随隧道默认 (${selectedTunnel?.engine || 'auto'})` },
                   { value: 'auto', label: 'auto (优先 nftables 内核)' },
                   { value: 'nftables', label: 'nftables (Linux 内核 DNAT)' },
                   { value: 'userspace', label: 'userspace (纯 Go 用户态)' },
