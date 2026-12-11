@@ -236,10 +236,8 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleListForwards(w http.ResponseWriter, r *http.Request) {
 	claims := auth.ClaimsFromContext(r.Context())
 	var forwards []db.Forward
-	q := s.gdb.Order("id DESC")
-	if claims.Role != db.RoleAdmin {
-		q = q.Where("user_id = ?", claims.UserID)
-	}
+	// Rules are private to their owner: even admins only list their own here.
+	q := s.gdb.Order("id DESC").Where("user_id = ?", claims.UserID)
 	if err := q.Find(&forwards).Error; err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return

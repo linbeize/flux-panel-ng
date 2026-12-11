@@ -58,10 +58,7 @@ func (s *Server) recordAudit(r *http.Request, userID int64, username, category, 
 func (s *Server) handleExportForwards(w http.ResponseWriter, r *http.Request) {
 	claims := auth.ClaimsFromContext(r.Context())
 	var forwards []db.Forward
-	q := s.gdb.Order("id ASC")
-	if claims.Role != db.RoleAdmin {
-		q = q.Where("user_id = ?", claims.UserID)
-	}
+	q := s.gdb.Order("id ASC").Where("user_id = ?", claims.UserID)
 	if err := q.Find(&forwards).Error; err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -370,10 +367,7 @@ func (s *Server) handleMonitor(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var forwards []db.Forward
-	fq := s.gdb.Where("status = ?", db.StatusActive)
-	if !isAdmin {
-		fq = fq.Where("user_id = ?", claims.UserID)
-	}
+	fq := s.gdb.Where("status = ? AND user_id = ?", db.StatusActive, claims.UserID)
 	_ = fq.Find(&forwards).Error
 
 	nodeMetrics := s.hub.GetAllNodeMetrics()
