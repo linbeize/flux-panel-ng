@@ -1,0 +1,465 @@
+import React, { useEffect, useState } from 'react';
+import { Edit2, Plus, Trash2 } from 'lucide-react';
+import { apiFetch } from '../api';
+import { Modal } from '../components/Modal';
+import { Select } from '../components/Select';
+import { Topbar } from '../components/Topbar';
+import { NodeItem, Tunnel } from '../types';
+import { ThemeMode } from '../App';
+
+interface Props {
+  isAdmin: boolean;
+  topbar: {
+    theme: ThemeMode;
+    onToggleTheme: () => void;
+    onOpenMenu: () => void;
+  };
+}
+
+export const TunnelsPage: React.FC<Props> = ({ isAdmin, topbar }) => {
+  const [tunnels, setTunnels] = useState<Tunnel[]>([]);
+  const [nodes, setNodes] = useState<NodeItem[]>([]);
+  const [error, setError] = useState('');
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<Tunnel | null>(null);
+
+  const [name, setName] = useState('');
+  const [engine, setEngine] = useState<Tunnel['engine']>('auto');
+  const [type, setType] = useState(1);
+  const [protocol, setProtocol] = useState<Tunnel['protocol']>('both');
+  const [flowMode, setFlowMode] = useState(2);
+  const [trafficRatio, setTrafficRatio] = useState(1.0);
+  const [inNodeId, setInNodeId] = useState(0);
+  const [outNodeId, setOutNodeId] = useState(0);
+  const [listenAddr, setListenAddr] = useState('0.0.0.0');
+  const [interfaceName, setInterfaceName] = useState('');
+  const [fecEnabled, setFecEnabled] = useState(false);
+  const [fecDataShards, setFecDataShards] = useState(10);
+  const [fecParityShards, setFecParityShards] = useState(3);
+  const [fecEncrypt, setFecEncrypt] = useState(false);
+
+  const load = async () => {
+    try {
+      const [tData, nData] = await Promise.all([
+        apiFetch<Tunnel[]>('/api/v1/tunnels'),
+        apiFetch<NodeItem[]>('/api/v1/nodes'),
+      ]);
+      setTunnels(tData || []);
+      setNodes(nData || []);
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const nodeName = (id: number) => nodes.find((n) => n.id === id)?.name || `#${id}`;
+
+  const openCreate = () => {
+    setEditing(null);
+    setName('');
+    setEngine('auto');
+    setType(1);
+    setProtocol('both');
+    setFlowMode(2);
+    setTrafficRatio(1.0);
+    setInNodeId(nodes[0]?.id || 0);
+    setOutNodeId(nodes[1]?.id || nodes[0]?.id || 0);
+    setListenAddr('0.0.0.0');
+    setInterfaceName('');
+    setFecEnabled(false);
+    setFecDataShards(10);
+    setFecParityShards(3);
+    setFecEncrypt(false);
+    setOpen(true);
+  };
+
+  const openEdit = (t: Tunnel) => {
+    setEditing(t);
+    setName(t.name);
+    setEngine(t.engine);
+    setType(t.type);
+    setProtocol(t.protocol);
+    setFlowMode(t.flow_mode);
+    setTrafficRatio(t.traffic_ratio);
+    setInNodeId(t.in_node_id);
+    setOutNodeId(t.out_node_id);
+    setListenAddr(t.listen_addr);
+    setInterfaceName(t.interface_name);
+    setFecEnabled(Boolean(t.fec_enabled));
+    setFecDataShards(t.fec_data_shards || 10);
+    setFecParityShards(t.fec_parity_shards || 3);
+    setFecEncrypt(Boolean(t.fec_encrypt));
+    setOpen(true);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    try {
+      const payload = {
+        name,
+        engine: type === 2 ? 'userspace' : engine,
+        type,
+        protocol,
+        flow_mode: flowMode,
+        traffic_ratio: Number(trafficRatio),
+        in_node_id: Number(inNodeId),
+        out_node_id: type === 2 ? Number(outNodeId) : 0,
+        listen_addr: listenAddr,
+        interface_name: interfaceName,
+        fec_enabled: type === 2 ? fecEnabled : false,
+        fec_data_shards: Number(fecDataShards) || 10,
+        fec_parity_shards: Number(fecParityShards) || 3,
+        fec_encrypt: type === 2 && fecEnabled ? fecEncrypt : false,
+      };
+      if (editing) {
+        await apiFetch(`/api/v1/tunnels/${editing.id}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+      } else {
+        await apiFetch('/api/v1/tunnels', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+      }
+      setOpen(false);
+      await load();
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  const handleDelete = async (id: number) => {
+    if (!confirm('确认删除该隧道？')) return;
+    try {
+      await apiFetch(`/api/v1/tunnels/${id}`, { method: 'DELETE' });
+      await load();
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  return (
+    <>
+      <Topbar
+        title="隧道"
+        subtitle="配置转发引擎（内核 nftables / 用户态 / 预留 eBPF）、端口直连或跨节点 TLS 加密隧道"
+        actions={
+          isAdmin ? (
+            <button onClick={openCreate} className="af-btn af-btn-lime">
+              <Plus className="h-3.5 w-3.5" /> 新建隧道
+            </button>
+          ) : null
+        }
+        {...topbar}
+      />
+
+      <main className="flex-1 px-5 md:px-10 py-6 space-y-4 max-w-[1760px] w-full mx-auto">
+        {error && <div className="af-alert err">{error}</div>}
+
+        <div className="af-table-wrap">
+          <table className="af-table">
+            <thead>
+              <tr>
+                <th>名称</th>
+                <th>模式</th>
+                <th>转发引擎</th>
+                <th>协议</th>
+                <th>路径</th>
+                <th>计费倍率</th>
+                {isAdmin && <th className="text-right">操作</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {tunnels.map((t) => (
+                <tr key={t.id} className={t.status === 1 ? 'rs-ok' : 'rs-off'}>
+                  <td>
+                    <span className="font-semibold text-[13px]">{t.name}</span>
+                  </td>
+                  <td>
+                    <div className="flex items-center gap-1.5">
+                      <span className={`af-badge ${t.type === 1 ? 'slate' : 'warn'}`}>
+                        {t.type === 1 ? '直连' : t.fec_enabled ? 'FEC 隧道' : 'TLS 隧道'}
+                      </span>
+                      {t.type === 2 && t.fec_enabled && (
+                        <span className="af-badge ok mono">
+                          {t.fec_data_shards || 10}+{t.fec_parity_shards || 3} · {t.fec_encrypt ? 'AES' : '明文'}
+                        </span>
+                      )}
+                    </div>
+                  </td>
+                  <td>
+                    <span className="mono text-[12px]">{t.engine}</span>
+                  </td>
+                  <td>
+                    <span className="mono text-[11.5px] uppercase">{t.protocol}</span>
+                  </td>
+                  <td className="text-[12.5px]">
+                    {t.type === 1
+                      ? nodeName(t.in_node_id)
+                      : `${nodeName(t.in_node_id)} → ${nodeName(t.out_node_id)}`}
+                  </td>
+                  <td>
+                    <span className="mono text-[12px] tnum" style={{ color: 'var(--text-dim)' }}>
+                      {t.flow_mode === 1 ? '单向' : '双向'} ×{t.traffic_ratio}
+                    </span>
+                  </td>
+                  {isAdmin && (
+                    <td className="text-right whitespace-nowrap">
+                      <button onClick={() => openEdit(t)} className="af-icon-btn" title="编辑">
+                        <Edit2 className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        onClick={() => handleDelete(t.id)}
+                        className="af-icon-btn af-icon-btn-err"
+                        title="删除"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </td>
+                  )}
+                </tr>
+              ))}
+              {tunnels.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="py-10 text-center" style={{ color: 'var(--text-faint)' }}>
+                    暂无隧道配置
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </main>
+
+      <Modal open={open} title={editing ? '编辑隧道' : '新建隧道'} onClose={() => setOpen(false)}>
+        <form onSubmit={handleSave} className="space-y-4">
+          <div>
+            <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>
+              隧道名称
+            </label>
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              required
+              placeholder="例如：内核直连转发"
+              className="af-input"
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-[12px] font-medium" style={{ color: 'var(--text-dim)' }}>
+              转发模式
+            </span>
+            <div className="af-seg">
+              <button
+                type="button"
+                className={type === 1 ? 'active' : ''}
+                onClick={() => setType(1)}
+              >
+                端口直连
+              </button>
+              <button
+                type="button"
+                className={type === 2 ? 'active' : ''}
+                onClick={() => setType(2)}
+              >
+                TLS 加密隧道
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>
+                转发引擎
+              </label>
+              <Select
+                value={type === 2 ? 'userspace' : engine}
+                disabled={type === 2}
+                onChange={(v) => setEngine(v as Tunnel['engine'])}
+                options={[
+                  { value: 'auto', label: 'auto (优先 nftables 内核)' },
+                  { value: 'nftables', label: 'nftables (Linux 内核 DNAT)' },
+                  { value: 'userspace', label: 'userspace (纯 Go 用户态)' },
+                  { value: 'ebpf', label: 'ebpf (预留 TC-BPF 接口)' },
+                ]}
+              />
+            </div>
+
+            <div>
+              <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>
+                协议
+              </label>
+              <Select
+                value={protocol}
+                onChange={(v) => setProtocol(v as Tunnel['protocol'])}
+                options={[
+                  { value: 'both', label: 'TCP + UDP' },
+                  { value: 'tcp', label: '仅 TCP' },
+                  { value: 'udp', label: '仅 UDP' },
+                ]}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>
+                入口节点
+              </label>
+              <Select
+                value={inNodeId}
+                onChange={(v) => setInNodeId(Number(v))}
+                options={nodes.map((n) => ({
+                  value: n.id,
+                  label: `${n.name} (${n.server_ip})`,
+                }))}
+              />
+            </div>
+
+            {type === 2 ? (
+              <div>
+                <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>
+                  出口节点
+                </label>
+                <Select
+                  value={outNodeId}
+                  onChange={(v) => setOutNodeId(Number(v))}
+                  options={nodes.map((n) => ({
+                    value: n.id,
+                    label: `${n.name} (${n.server_ip})`,
+                  }))}
+                />
+              </div>
+            ) : (
+              <div>
+                <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>
+                  出站网卡 (可选)
+                </label>
+                <input
+                  value={interfaceName}
+                  onChange={(e) => setInterfaceName(e.target.value)}
+                  placeholder="eth0"
+                  className="af-input mono"
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>
+                计费方式
+              </label>
+              <Select
+                value={flowMode}
+                onChange={(v) => setFlowMode(Number(v))}
+                options={[
+                  { value: 2, label: '双向流量' },
+                  { value: 1, label: '单向流量' },
+                ]}
+              />
+            </div>
+            <div>
+              <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>
+                流量倍率
+              </label>
+              <input
+                type="number"
+                step="0.1"
+                min="0.1"
+                value={trafficRatio}
+                onChange={(e) => setTrafficRatio(Number(e.target.value))}
+                className="af-input mono tnum"
+              />
+            </div>
+          </div>
+
+          {type === 2 && (
+            <div
+              className="p-3.5 border space-y-3"
+              style={{
+                background: 'var(--bg-soft)',
+                borderColor: 'var(--border)',
+                borderRadius: 'var(--radius)',
+              }}
+            >
+              <label className="flex items-center justify-between gap-3 cursor-pointer">
+                <div>
+                  <div className="text-[12.5px] font-semibold">启用 FEC 前向纠错 (KCP + Reed-Solomon)</div>
+                  <div className="text-[11px]" style={{ color: 'var(--text-faint)' }}>
+                    在高丢包/跨区链路通过冗余分片直接恢复丢包，降低重传卡顿
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={fecEnabled}
+                  onChange={(e) => setFecEnabled(e.target.checked)}
+                  className="w-4 h-4 accent-[var(--signal)] cursor-pointer"
+                />
+              </label>
+
+              {fecEnabled && (
+                <div className="grid grid-cols-2 gap-3 pt-2 border-t" style={{ borderColor: 'var(--border-soft)' }}>
+                  <div>
+                    <label className="block text-[11.5px] mb-1" style={{ color: 'var(--text-dim)' }}>
+                      数据分片 (Data Shards)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={128}
+                      value={fecDataShards}
+                      onChange={(e) => setFecDataShards(Number(e.target.value))}
+                      className="af-input mono tnum"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11.5px] mb-1" style={{ color: 'var(--text-dim)' }}>
+                      冗余纠错分片 (Parity Shards)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={128}
+                      value={fecParityShards}
+                      onChange={(e) => setFecParityShards(Number(e.target.value))}
+                      className="af-input mono tnum"
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <label className="block text-[11.5px] mb-1" style={{ color: 'var(--text-dim)' }}>
+                      加密方式
+                    </label>
+                    <Select
+                      value={fecEncrypt ? 'aes256' : 'none'}
+                      onChange={(v) => setFecEncrypt(v === 'aes256')}
+                      options={[
+                        { value: 'none', label: '无加密（纯 FEC · 海外中转推荐）' },
+                        { value: 'aes256', label: 'AES-256 加密（防 QoS / 过墙）' },
+                      ]}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2 border-t" style={{ borderColor: 'var(--border-soft)' }}>
+            <button type="button" onClick={() => setOpen(false)} className="af-btn af-btn-outline">
+              取消
+            </button>
+            <button type="submit" className="af-btn af-btn-lime">
+              保存
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </>
+  );
+};

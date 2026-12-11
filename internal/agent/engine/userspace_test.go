@@ -1,0 +1,321 @@
+package engine
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"net"
+	"testing"
+	"time"
+
+	"flux-panel-ng/internal/protocol"
+)
+
+func reserveFreeTCPPort(t *testing.T) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen tcp: %v", err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+	return port
+}
+
+func reserveFreeUDPPort(t *testing.T) int {
+	t.Helper()
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen udp: %v", err)
+	}
+	port := pc.LocalAddr().(*net.UDPAddr).Port
+	_ = pc.Close()
+	return port
+}
+
+func startTCPEchoServer(t *testing.T) (string, func()) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("start tcp echo: %v", err)
+	}
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(conn net.Conn) {
+				defer conn.Close()
+				_, _ = io.Copy(conn, conn)
+			}(c)
+		}
+	}()
+	return ln.Addr().String(), func() { _ = ln.Close() }
+}
+
+func startUDPEchoServer(t *testing.T) (string, func()) {
+	t.Helper()
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("start udp echo: %v", err)
+	}
+	go func() {
+		buf := make([]byte, 4096)
+		for {
+			n, addr, err := pc.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			_, _ = pc.WriteTo(buf[:n], addr)
+		}
+	}()
+	return pc.LocalAddr().String(), func() { _ = pc.Close() }
+}
+
+func TestUserspaceTCPAndUDPForwardingAndStats(t *testing.T) {
+	tcpTarget, stopTCP := startTCPEchoServer(t)
+	defer stopTCP()
+	udpTarget, stopUDP := startUDPEchoServer(t)
+	defer stopUDP()
+
+	eng := NewUserspaceEngine()
+	defer eng.Close()
+
+	tcpPort := reserveFreeTCPPort(t)
+	if err := eng.Apply(protocol.ForwardRule{
+		ID:         101,
+		Name:       "tcp-test",
+		Engine:     protocol.EngineUserspace,
+		Protocol:   "tcp",
+		TunnelType: protocol.TunnelTypePortForward,
+		Role:       protocol.RoleDirect,
+		ListenAddr: "127.0.0.1",
+		InPort:     tcpPort,
+		TargetAddr: tcpTarget,
+	}); err != nil {
+		t.Fatalf("Apply TCP rule: %v", err)
+	}
+
+	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", tcpPort), 2*time.Second)
+	if err != nil {
+		t.Fatalf("dial forwarded tcp: %v", err)
+	}
+	payload := []byte("hello-flux-tcp-payload")
+	if _, err := conn.Write(payload); err != nil {
+		t.Fatalf("write tcp: %v", err)
+	}
+	reply := make([]byte, len(payload))
+	if _, err := io.ReadFull(conn, reply); err != nil {
+		t.Fatalf("read tcp: %v", err)
+	}
+	_ = conn.Close()
+	if !bytes.Equal(reply, payload) {
+		t.Fatalf("tcp mismatch: got %q want %q", reply, payload)
+	}
+
+	udpPort := reserveFreeUDPPort(t)
+	if err := eng.Apply(protocol.ForwardRule{
+		ID:         102,
+		Name:       "udp-test",
+		Engine:     protocol.EngineUserspace,
+		Protocol:   "udp",
+		TunnelType: protocol.TunnelTypePortForward,
+		Role:       protocol.RoleDirect,
+		ListenAddr: "127.0.0.1",
+		InPort:     udpPort,
+		TargetAddr: udpTarget,
+	}); err != nil {
+		t.Fatalf("Apply UDP rule: %v", err)
+	}
+
+	uConn, err := net.DialTimeout("udp", fmt.Sprintf("127.0.0.1:%d", udpPort), 2*time.Second)
+	if err != nil {
+		t.Fatalf("dial forwarded udp: %v", err)
+	}
+	udpMsg := []byte("hello-flux-udp")
+	if _, err := uConn.Write(udpMsg); err != nil {
+		t.Fatalf("write udp: %v", err)
+	}
+	_ = uConn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	uReply := make([]byte, len(udpMsg))
+	n, err := uConn.Read(uReply)
+	_ = uConn.Close()
+	if err != nil || !bytes.Equal(uReply[:n], udpMsg) {
+		t.Fatalf("udp mismatch: err=%v got=%q", err, uReply[:n])
+	}
+
+	// Give counters a brief moment to flush
+	time.Sleep(30 * time.Millisecond)
+	stats, err := eng.CollectStats()
+	if err != nil {
+		t.Fatalf("CollectStats: %v", err)
+	}
+	if stats[101].InBytes < uint64(len(payload)) || stats[101].OutBytes < uint64(len(payload)) {
+		t.Fatalf("unexpected tcp stats: %+v", stats[101])
+	}
+	if stats[102].InBytes < uint64(len(udpMsg)) || stats[102].OutBytes < uint64(len(udpMsg)) {
+		t.Fatalf("unexpected udp stats: %+v", stats[102])
+	}
+}
+
+func TestUserspaceTLSTunnelEntryToExit(t *testing.T) {
+	tcpTarget, stopTCP := startTCPEchoServer(t)
+	defer stopTCP()
+
+	eng := NewUserspaceEngine()
+	defer eng.Close()
+
+	exitPort := reserveFreeTCPPort(t)
+	entryPort := reserveFreeTCPPort(t)
+	secret := "shared-tunnel-secret"
+
+	if err := eng.Apply(protocol.ForwardRule{
+		ID:         -201,
+		Name:       "tls-exit",
+		Engine:     protocol.EngineUserspace,
+		Protocol:   "tcp",
+		TunnelType: protocol.TunnelTypeTLSTunnel,
+		Role:       protocol.RoleExit,
+		ListenAddr: "127.0.0.1",
+		InPort:     exitPort,
+		TargetAddr: tcpTarget,
+		TLSSecret:  secret,
+	}); err != nil {
+		t.Fatalf("Apply TLS exit: %v", err)
+	}
+
+	if err := eng.Apply(protocol.ForwardRule{
+		ID:            201,
+		Name:          "tls-entry",
+		Engine:        protocol.EngineUserspace,
+		Protocol:      "tcp",
+		TunnelType:    protocol.TunnelTypeTLSTunnel,
+		Role:          protocol.RoleEntry,
+		ListenAddr:    "127.0.0.1",
+		InPort:        entryPort,
+		TargetAddr:    fmt.Sprintf("127.0.0.1:%d", exitPort),
+		TLSServerName: "127.0.0.1",
+		TLSSecret:     secret,
+	}); err != nil {
+		t.Fatalf("Apply TLS entry: %v", err)
+	}
+
+	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", entryPort), 2*time.Second)
+	if err != nil {
+		t.Fatalf("dial TLS entry: %v", err)
+	}
+	defer conn.Close()
+	msg := []byte("encrypted-tunnel-data-12345")
+	if _, err := conn.Write(msg); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	buf := make([]byte, len(msg))
+	if _, err := io.ReadFull(conn, buf); err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if !bytes.Equal(buf, msg) {
+		t.Fatalf("tls tunnel echo mismatch: got %q", buf)
+	}
+}
+
+func TestManagerAutoDispatchAndEBPFStub(t *testing.T) {
+	tc := NewTCShaper()
+	mgr := NewManager(NewNftablesEngine(tc), NewUserspaceEngine(), NewEBPFEngine(), tc)
+	defer mgr.Close()
+
+	// TLS tunnel always resolves to userspace even when Engine="auto"
+	resolved, err := mgr.ResolveEngine(protocol.ForwardRule{
+		ID:         1,
+		Engine:     protocol.EngineAuto,
+		TunnelType: protocol.TunnelTypeTLSTunnel,
+	})
+	if err != nil || resolved != protocol.EngineUserspace {
+		t.Fatalf("expected userspace for TLS auto, got %q err=%v", resolved, err)
+	}
+
+	// eBPF stub explicitly returns reserved error
+	if _, err := mgr.ResolveEngine(protocol.ForwardRule{
+		ID:     2,
+		Engine: protocol.EngineEBPF,
+	}); err == nil {
+		t.Fatal("expected error resolving reserved ebpf engine")
+	}
+}
+
+func TestUserspaceFECTunnelEntryToExit(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		encrypt bool
+	}{
+		{name: "plain", encrypt: false},
+		{name: "aes256", encrypt: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tcpTarget, stopTCP := startTCPEchoServer(t)
+			defer stopTCP()
+
+			eng := NewUserspaceEngine()
+			defer eng.Close()
+
+			exitPort := reserveFreeUDPPort(t)
+			entryPort := reserveFreeTCPPort(t)
+			secret := "shared-fec-secret"
+
+			if err := eng.Apply(protocol.ForwardRule{
+				ID:              -301,
+				Name:            "fec-exit",
+				Engine:          protocol.EngineUserspace,
+				Protocol:        "tcp",
+				TunnelType:      protocol.TunnelTypeTLSTunnel,
+				Role:            protocol.RoleExit,
+				ListenAddr:      "127.0.0.1",
+				InPort:          exitPort,
+				TargetAddr:      tcpTarget,
+				TLSSecret:       secret,
+				FECEnabled:      true,
+				FECDataShards:   10,
+				FECParityShards: 3,
+				FECEncrypt:      tc.encrypt,
+			}); err != nil {
+				t.Fatalf("Apply FEC exit: %v", err)
+			}
+
+			if err := eng.Apply(protocol.ForwardRule{
+				ID:              301,
+				Name:            "fec-entry",
+				Engine:          protocol.EngineUserspace,
+				Protocol:        "tcp",
+				TunnelType:      protocol.TunnelTypeTLSTunnel,
+				Role:            protocol.RoleEntry,
+				ListenAddr:      "127.0.0.1",
+				InPort:          entryPort,
+				TargetAddr:      fmt.Sprintf("127.0.0.1:%d", exitPort),
+				TLSSecret:       secret,
+				FECEnabled:      true,
+				FECDataShards:   10,
+				FECParityShards: 3,
+				FECEncrypt:      tc.encrypt,
+			}); err != nil {
+				t.Fatalf("Apply FEC entry: %v", err)
+			}
+
+			conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", entryPort), 2*time.Second)
+			if err != nil {
+				t.Fatalf("dial FEC entry: %v", err)
+			}
+			defer conn.Close()
+			msg := []byte("kcp-reed-solomon-fec-tunnel-ok")
+			if _, err := conn.Write(msg); err != nil {
+				t.Fatalf("write: %v", err)
+			}
+			buf := make([]byte, len(msg))
+			if _, err := io.ReadFull(conn, buf); err != nil {
+				t.Fatalf("read: %v", err)
+			}
+			if !bytes.Equal(buf, msg) {
+				t.Fatalf("fec tunnel echo mismatch: got %q", buf)
+			}
+		})
+	}
+}

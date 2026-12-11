@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Flux Panel · 内核级转发控制面板</title>
+    <script>
+      (function () {
+        try {
+          var allowed = { blue: 1, orange: 1, cyber: 1, graphite: 1 };
+          var s = localStorage.getItem('flux_skin') || 'blue';
+          if (!allowed[s]) s = 'blue';
+          var t = localStorage.getItem('flux_theme') || (s === 'cyber' ? 'dark' : 'light');
+          document.documentElement.setAttribute('data-skin', s);
+          if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,549 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Check,
+  Copy,
+  Download,
+  Edit2,
+  Pause,
+  Play,
+  Plus,
+  Search,
+  Trash2,
+  Upload,
+  Zap,
+} from 'lucide-react';
+import { apiFetch, formatBytes, formatSpeed } from '../api';
+import { Modal } from '../components/Modal';
+import { Select } from '../components/Select';
+import { Topbar } from '../components/Topbar';
+import { DiagnoseResult, Forward, Tunnel } from '../types';
+import { ThemeMode } from '../App';
+
+interface Props {
+  topbar: {
+    theme: ThemeMode;
+    onToggleTheme: () => void;
+    onOpenMenu: () => void;
+  };
+}
+
+export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
+  const [forwards, setForwards] = useState<Forward[]>([]);
+  const [tunnels, setTunnels] = useState<Tunnel[]>([]);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [query, setQuery] = useState('');
+  const [copiedId, setCopiedId] = useState<string>('');
+  const [latencies, setLatencies] = useState<Record<number, { ok: boolean; text: string }>>({});
+
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<Forward | null>(null);
+  const [name, setName] = useState('');
+  const [tunnelId, setTunnelId] = useState(0);
+  const [inPort, setInPort] = useState('');
+  const [outPort, setOutPort] = useState(0);
+  const [remoteAddr, setRemoteAddr] = useState('');
+
+  const [importOpen, setImportOpen] = useState(false);
+  const [importJSON, setImportJSON] = useState('');
+
+  const [diagOpen, setDiagOpen] = useState(false);
+  const [diagTitle, setDiagTitle] = useState('');
+  const [diagRes, setDiagRes] = useState<DiagnoseResult | null>(null);
+  const [diagLoading, setDiagLoading] = useState(false);
+
+  const load = async () => {
+    try {
+      const [fData, tData] = await Promise.all([
+        apiFetch<Forward[]>('/api/v1/forwards'),
+        apiFetch<Tunnel[]>('/api/v1/tunnels'),
+      ]);
+      setForwards(fData || []);
+      setTunnels(tData || []);
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  useEffect(() => {
+    load();
+    const timer = setInterval(load, 8000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const tunnelById = (id: number) => tunnels.find((t) => t.id === id);
+
+  const filtered = forwards.filter((f) => {
+    if (!query.trim()) return true;
+    const q = query.trim().toLowerCase();
+    return (
+      f.name.toLowerCase().includes(q) ||
+      String(f.in_port).includes(q) ||
+      f.remote_addr.toLowerCase().includes(q)
+    );
+  });
+
+  const copyTarget = (key: string, val: string) => {
+    navigator.clipboard.writeText(val);
+    setCopiedId(key);
+    setTimeout(() => setCopiedId(''), 1200);
+  };
+
+  const openCreate = () => {
+    setEditing(null);
+    setName('');
+    setTunnelId(tunnels[0]?.id || 0);
+    setInPort('');
+    setOutPort(0);
+    setRemoteAddr('');
+    setOpen(true);
+  };
+
+  const openClone = (f: Forward) => {
+    setEditing(null);
+    setName(`${f.name} (副本)`);
+    setTunnelId(f.tunnel_id);
+    setInPort('');
+    setOutPort(0);
+    setRemoteAddr(f.remote_addr);
+    setOpen(true);
+  };
+
+  const openEdit = (f: Forward) => {
+    setEditing(f);
+    setName(f.name);
+    setTunnelId(f.tunnel_id);
+    setInPort(String(f.in_port));
+    setOutPort(f.out_port);
+    setRemoteAddr(f.remote_addr);
+    setOpen(true);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    try {
+      const parsedPort = inPort.trim() === '' ? 0 : Number(inPort);
+      const body = JSON.stringify({
+        name,
+        tunnel_id: Number(tunnelId),
+        in_port: parsedPort,
+        out_port: Number(outPort),
+        remote_addr: remoteAddr,
+      });
+      if (editing) {
+        await apiFetch(`/api/v1/forwards/${editing.id}`, { method: 'PUT', body });
+      } else {
+        await apiFetch('/api/v1/forwards', { method: 'POST', body });
+      }
+      setOpen(false);
+      await load();
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  const handleExport = async () => {
+    setError('');
+    try {
+      const items = await apiFetch<any[]>('/api/v1/forwards/export');
+      const blob = new Blob([JSON.stringify(items, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `flux-forwards-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setNotice(`已导出 ${items.length} 条转发规则`);
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  const handleImport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setNotice('');
+    try {
+      const parsed = JSON.parse(importJSON);
+      const res = await apiFetch<{ created: number; failed: number; errors?: string[] }>(
+        '/api/v1/forwards/import',
+        {
+          method: 'POST',
+          body: JSON.stringify(parsed),
+        }
+      );
+      setImportOpen(false);
+      setImportJSON('');
+      setNotice(`批量导入完成：成功 ${res.created} 条，失败 ${res.failed} 条`);
+      await load();
+    } catch (err: any) {
+      setError(err.message || 'JSON 格式错误');
+    }
+  };
+
+  const handleToggle = async (id: number) => {
+    setError('');
+    try {
+      await apiFetch(`/api/v1/forwards/${id}/toggle`, { method: 'POST' });
+      await load();
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  const handleDelete = async (id: number) => {
+    if (!confirm('确认删除该转发规则？')) return;
+    setError('');
+    try {
+      await apiFetch(`/api/v1/forwards/${id}`, { method: 'DELETE' });
+      await load();
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  const handleDiagnose = async (f: Forward) => {
+    setDiagTitle(`连通性诊断 · ${f.name}`);
+    setDiagRes(null);
+    setDiagLoading(true);
+    setDiagOpen(true);
+    try {
+      const res = await apiFetch<DiagnoseResult>(`/api/v1/forwards/${f.id}/diagnose`, {
+        method: 'POST',
+      });
+      setDiagRes(res);
+      const first = res.results?.[0];
+      if (first) {
+        setLatencies((prev) => ({
+          ...prev,
+          [f.id]: first.reachable
+            ? { ok: true, text: `TCP ${first.latency_ms.toFixed(1)} ms` }
+            : { ok: false, text: '不可达' },
+        }));
+      }
+    } catch (err: any) {
+      setLatencies((prev) => ({ ...prev, [f.id]: { ok: false, text: '失败' } }));
+      setDiagRes({
+        checked_at: new Date().toISOString(),
+        results: [{ target: f.remote_addr, reachable: false, latency_ms: 0, error: err.message }],
+      });
+    } finally {
+      setDiagLoading(false);
+    }
+  };
+
+  const selectedTunnel = tunnelById(tunnelId);
+
+  return (
+    <>
+      <Topbar
+        title="转发规则"
+        subtitle="创建、导入导出、启停并实时监测转发速率与连通性延迟"
+        actions={
+          <button onClick={openCreate} className="af-btn af-btn-lime">
+            <Plus className="h-3.5 w-3.5" /> 新建规则
+          </button>
+        }
+        {...topbar}
+      />
+
+      <main className="flex-1 px-5 md:px-10 py-6 space-y-4 max-w-[1760px] w-full mx-auto">
+        {notice && <div className="af-alert">{notice}</div>}
+        {error && <div className="af-alert err">{error}</div>}
+
+        {/* Toolbar card */}
+        <div className="af-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="relative flex-1 min-w-[200px] max-w-xs">
+            <Search
+              className="h-3.5 w-3.5 absolute left-3 top-1/2 -translate-y-1/2"
+              style={{ color: 'var(--text-faint)' }}
+            />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="搜索规则名称、端口或目标..."
+              className="af-input h-[32px] pl-9 text-[12.5px]"
+            />
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="mono text-[12px] tnum mr-1" style={{ color: 'var(--text-faint)' }}>
+              共 {filtered.length} 条
+            </span>
+            <button onClick={() => setImportOpen(true)} className="af-btn af-btn-outline af-btn-sm">
+              <Upload className="h-3.5 w-3.5" /> 导入…
+            </button>
+            <button onClick={handleExport} className="af-btn af-btn-outline af-btn-sm">
+              <Download className="h-3.5 w-3.5" /> 导出
+            </button>
+          </div>
+        </div>
+
+        {/* Dense Table */}
+        <div className="af-table-wrap">
+          <table className="af-table">
+            <thead>
+              <tr>
+                <th>规则 / 协议</th>
+                <th>隧道 / 引擎</th>
+                <th>入口端口</th>
+                <th>目标地址</th>
+                <th>实时速率 / 累计</th>
+                <th>探测</th>
+                <th>状态</th>
+                <th className="text-right">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((f) => {
+                const tun = tunnelById(f.tunnel_id);
+                const lat = latencies[f.id];
+                const copyKey = `t-${f.id}`;
+                return (
+                  <tr key={f.id} className={f.status === 1 ? 'rs-ok' : 'rs-off'}>
+                    <td>
+                      <div className="font-semibold text-[13px]">{f.name}</div>
+                      <div className="mono text-[11px] uppercase mt-0.5" style={{ color: 'var(--text-faint)' }}>
+                        {tun ? tun.protocol : 'tcp'}
+                      </div>
+                    </td>
+                    <td>
+                      <div className="flex items-center gap-1.5">
+                        <span className={`af-badge ${tun?.type === 2 ? 'warn' : 'slate'}`}>
+                          {tun?.type === 2 ? 'TLS 隧道' : '直连'}
+                        </span>
+                        <span className="mono text-[11.5px]" style={{ color: 'var(--text-dim)' }}>
+                          {tun ? tun.engine : '-'}
+                        </span>
+                      </div>
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        onClick={() => copyTarget(`p-${f.id}`, String(f.in_port))}
+                        className="mono text-[12.5px] font-semibold tnum hover:underline cursor-pointer"
+                        title="点击复制端口"
+                      >
+                        {copiedId === `p-${f.id}` ? '已复制' : `:${f.in_port}`}
+                      </button>
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        onClick={() => copyTarget(copyKey, f.remote_addr)}
+                        className="mono text-[12px] hover:underline cursor-pointer inline-flex items-center gap-1"
+                        style={{ color: 'var(--text-dim)' }}
+                        title="点击复制目标地址"
+                      >
+                        {copiedId === copyKey ? (
+                          <span style={{ color: 'var(--ok)' }} className="inline-flex items-center gap-1">
+                            <Check className="h-3 w-3" /> 已复制
+                          </span>
+                        ) : (
+                          f.remote_addr
+                        )}
+                      </button>
+                    </td>
+                    <td>
+                      <div className="mono text-[11.5px] tnum space-y-0.5">
+                        <div style={{ color: 'var(--ok)' }}>
+                          ↓ {formatSpeed(f.in_bps || 0)} · {formatBytes(f.in_flow)}
+                        </div>
+                        <div style={{ color: 'var(--text-dim)' }}>
+                          ↑ {formatSpeed(f.out_bps || 0)} · {formatBytes(f.out_flow)}
+                        </div>
+                      </div>
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        onClick={() => handleDiagnose(f)}
+                        className={`af-badge cursor-pointer transition ${
+                          lat ? (lat.ok ? 'ok' : 'err') : ''
+                        }`}
+                        title="点击执行延迟探测"
+                      >
+                        <Zap className="h-3 w-3" />
+                        {lat ? lat.text : '检测'}
+                      </button>
+                    </td>
+                    <td>
+                      <span className={`af-badge ${f.status === 1 ? 'ok' : 'warn'}`}>
+                        <span className="af-dot" />
+                        {f.status === 1 ? '启用' : '暂停'}
+                      </span>
+                    </td>
+                    <td className="text-right whitespace-nowrap">
+                      <button
+                        onClick={() => handleToggle(f.id)}
+                        className="af-icon-btn"
+                        title={f.status === 1 ? '暂停' : '启用'}
+                      >
+                        {f.status === 1 ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                      </button>
+                      <button onClick={() => openEdit(f)} className="af-icon-btn" title="编辑">
+                        <Edit2 className="h-3.5 w-3.5" />
+                      </button>
+                      <button onClick={() => openClone(f)} className="af-icon-btn" title="复制规则">
+                        <Copy className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        onClick={() => handleDelete(f.id)}
+                        className="af-icon-btn af-icon-btn-err"
+                        title="删除"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+              {filtered.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="py-10 text-center" style={{ color: 'var(--text-faint)' }}>
+                    暂无匹配的转发规则，点击右上角「新建规则」或「导入…」开始使用。
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </main>
+
+      <Modal open={open} title={editing ? '编辑规则' : '新建规则'} onClose={() => setOpen(false)}>
+        <form onSubmit={handleSave} className="space-y-4">
+          <div>
+            <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>
+              规则名称
+            </label>
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              required
+              placeholder="例如：东京落地端口"
+              className="af-input"
+            />
+          </div>
+          <div>
+            <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>
+              所属隧道
+            </label>
+            <Select
+              value={tunnelId}
+              onChange={(v) => setTunnelId(Number(v))}
+              options={tunnels.map((t) => ({
+                value: t.id,
+                label: `${t.name} (${t.type === 1 ? '直连' : 'TLS 隧道'} · ${t.engine})`,
+              }))}
+            />
+          </div>
+          <div className={`grid gap-3 ${selectedTunnel?.type === 2 ? 'grid-cols-2' : 'grid-cols-1'}`}>
+            <div>
+              <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>
+                入口监听端口
+              </label>
+              <input
+                type="number"
+                value={inPort}
+                onChange={(e) => setInPort(e.target.value)}
+                min={1}
+                max={65535}
+                required={Boolean(editing)}
+                placeholder="留空则自动随机分配端口"
+                className="af-input mono tnum"
+              />
+            </div>
+            {selectedTunnel?.type === 2 && (
+              <div>
+                <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>
+                  出口隧道端口 (0 自动分配)
+                </label>
+                <input
+                  type="number"
+                  value={outPort}
+                  onChange={(e) => setOutPort(Number(e.target.value))}
+                  min={0}
+                  max={65535}
+                  className="af-input mono tnum"
+                />
+              </div>
+            )}
+          </div>
+          <div>
+            <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>
+              目标地址 (host:port，用户态支持逗号分隔多个)
+            </label>
+            <input
+              value={remoteAddr}
+              onChange={(e) => setRemoteAddr(e.target.value)}
+              required
+              placeholder="203.0.113.10:443"
+              className="af-input mono"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2 border-t" style={{ borderColor: 'var(--border-soft)' }}>
+            <button type="button" onClick={() => setOpen(false)} className="af-btn af-btn-outline">
+              取消
+            </button>
+            <button type="submit" className="af-btn af-btn-lime">
+              保存并下发
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal open={importOpen} title="批量导入规则 (JSON)" onClose={() => setImportOpen(false)} maxWidth="max-w-xl">
+        <form onSubmit={handleImport} className="space-y-4">
+          <div className="text-[12px]" style={{ color: 'var(--text-dim)' }}>
+            粘贴从「导出」获取的 JSON 数组，例如：
+            <code className="mono text-[11px] block mt-1 p-2 border rounded-[2px]" style={{ background: 'var(--bg-soft)', borderColor: 'var(--border-soft)' }}>
+              {`[{"name":"示例规则","tunnel_id":1,"in_port":10080,"remote_addr":"1.2.3.4:443"}]`}
+            </code>
+          </div>
+          <textarea
+            rows={7}
+            value={importJSON}
+            onChange={(e) => setImportJSON(e.target.value)}
+            required
+            placeholder='[{"name": "...", "tunnel_id": 1, "in_port": 10080, "remote_addr": "1.2.3.4:443"}]'
+            className="af-input !h-auto py-2.5 mono text-[12px]"
+          />
+          <div className="flex justify-end gap-2 pt-2 border-t" style={{ borderColor: 'var(--border-soft)' }}>
+            <button type="button" onClick={() => setImportOpen(false)} className="af-btn af-btn-outline">
+              取消
+            </button>
+            <button type="submit" className="af-btn af-btn-lime">
+              开始导入
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal open={diagOpen} title={diagTitle} onClose={() => setDiagOpen(false)}>
+        {diagLoading ? (
+          <div className="py-6 text-center text-[12.5px]" style={{ color: 'var(--text-faint)' }}>
+            正在通过节点探测目标连通性...
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {diagRes?.results.map((r, i) => (
+              <div
+                key={i}
+                className="flex items-center justify-between p-3 border rounded-[3px] text-[12.5px]"
+                style={{ background: 'var(--bg-soft)', borderColor: 'var(--border)' }}
+              >
+                <span className="mono">{r.target}</span>
+                {r.reachable ? (
+                  <span className="af-badge ok mono tnum">{r.latency_ms.toFixed(2)} ms</span>
+                ) : (
+                  <span className="af-badge err max-w-xs truncate">{r.error || '不可达'}</span>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </Modal>
+    </>
+  );
+};
