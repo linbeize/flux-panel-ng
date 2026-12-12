@@ -432,6 +432,11 @@ export const TunnelsPage: React.FC<Props> = ({ isAdmin, topbar }) => {
                         className="w-4 h-4 accent-[var(--signal)] cursor-pointer"
                       />
                     </label>
+                    {mux && editing && !editing.mux && (
+                      <div className="af-alert mt-2 text-[11.5px]">
+                        转换为复用端口：该隧道上已有的转发规则会自动迁移到一个共用的出口端口，迁移瞬间这些规则的连接会断开重连一次。
+                      </div>
+                    )}
                     {mux && (
                       <div className="mt-2">
                         <label className="block text-[11.5px] mb-1" style={{ color: 'var(--text-dim)' }}>

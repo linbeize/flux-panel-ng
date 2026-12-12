@@ -147,3 +147,54 @@ func TestBuildRulesForNodeMuxEmitsOneExitRulePerTunnel(t *testing.T) {
 		t.Fatal("entry and exit must derive the same tunnel secret")
 	}
 }
+
+// Converting a legacy FEC tunnel: its forwards stop owning exit ports and the exit node ends up
+// with exactly one shared rule instead of one per forward.
+func TestLegacyFECTunnelConvertsToMuxInPlace(t *testing.T) {
+	s, in, out := newMuxFixture(t, "1.1.0", "1.1.0")
+	tun := db.Tunnel{Name: "legacy", Type: protocol.TunnelTypeTLSTunnel, Protocol: "both", FlowMode: 2, TrafficRatio: 1, Engine: "userspace",
+		ListenAddr: "0.0.0.0", FECEnabled: true, FECDataShards: 10, FECParityShards: 3,
+		InNodeID: in.ID, OutNodeID: out.ID, Status: db.StatusActive}
+	if err := s.gdb.Create(&tun).Error; err != nil {
+		t.Fatal(err)
+	}
+	for i, tgt := range []string{"1.1.1.1:25565", "8.8.8.8:443"} {
+		f := db.Forward{UserID: 1, Name: "f", TunnelID: tun.ID, InPort: 20001 + i, OutPort: 30000 + i, RemoteAddr: tgt, Status: db.StatusActive}
+		if err := s.gdb.Create(&f).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	legacy, _ := s.BuildRulesForNode(out.ID)
+	if len(legacy) != 2 {
+		t.Fatalf("legacy tunnel: want 2 per-forward exit rules, got %d", len(legacy))
+	}
+
+	// what handleUpdateTunnel does when the admin enables mux
+	tun.Mux = true
+	if err := s.PrepareMuxTunnel(&tun, 0, tun.ID); err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+	if tun.OutPort == 30000 || tun.OutPort == 30001 {
+		t.Fatalf("shared port %d collides with a live per-forward exit port", tun.OutPort)
+	}
+	if err := s.gdb.Save(&tun).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReleaseForwardOutPorts(tun.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	exit, _ := s.BuildRulesForNode(out.ID)
+	if len(exit) != 1 || !exit[0].Mux || exit[0].InPort != tun.OutPort {
+		t.Fatalf("after conversion the exit node must run ONE shared rule, got %+v", exit)
+	}
+	entry, _ := s.BuildRulesForNode(in.ID)
+	if len(entry) != 2 || !entry[0].Mux || !entry[1].Mux {
+		t.Fatalf("entry rules must be mux rules, got %+v", entry)
+	}
+	var left int64
+	s.gdb.Model(&db.Forward{}).Where("tunnel_id = ? AND out_port <> 0", tun.ID).Count(&left)
+	if left != 0 {
+		t.Fatalf("%d forwards still hold an exit port", left)
+	}
+}

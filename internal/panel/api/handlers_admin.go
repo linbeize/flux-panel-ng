@@ -386,6 +386,7 @@ func (s *Server) handleUpdateTunnel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	prev := tun
+	migrateToMux := false
 	var req struct {
 		Name          string  `json:"name"`
 		Engine        string  `json:"engine"`
@@ -463,11 +464,16 @@ func (s *Server) handleUpdateTunnel(w http.ResponseWriter, r *http.Request) {
 	if tun.Mux || prev.Mux {
 		var fwdCount int64
 		s.gdb.Model(&db.Forward{}).Where("tunnel_id = ?", tun.ID).Count(&fwdCount)
-		if fwdCount > 0 && (tun.Mux != prev.Mux || tun.InNodeID != prev.InNodeID || tun.OutNodeID != prev.OutNodeID ||
+		// Switching a legacy FEC tunnel to mux in place is allowed (its rules are migrated);
+		// every other structural change needs the rules removed first.
+		upgradingToMux := tun.Mux && !prev.Mux && prev.FECEnabled && tun.FECEnabled &&
+			tun.InNodeID == prev.InNodeID && tun.OutNodeID == prev.OutNodeID
+		if fwdCount > 0 && !upgradingToMux && (tun.Mux != prev.Mux || tun.InNodeID != prev.InNodeID || tun.OutNodeID != prev.OutNodeID ||
 			(reqPort > 0 && reqPort != prev.OutPort) || tun.FECEnabled != prev.FECEnabled) {
-			writeErr(w, http.StatusBadRequest, "this tunnel has forwarding rules: delete them before changing mux, entry/exit nodes, FEC or the exit port")
+			writeErr(w, http.StatusBadRequest, "this tunnel has forwarding rules: delete them before changing mux (back to separate ports), entry/exit nodes, FEC or the exit port")
 			return
 		}
+		migrateToMux = upgradingToMux && fwdCount > 0
 	}
 	if err := s.svc.PrepareMuxTunnel(&tun, reqPort, tun.ID); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -477,6 +483,14 @@ func (s *Server) handleUpdateTunnel(w http.ResponseWriter, r *http.Request) {
 	if err := s.gdb.Save(&tun).Error; err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if migrateToMux {
+		// the forwards no longer own exit ports; the resync below swaps their per-rule exit
+		// listeners for the single shared one
+		if err := s.svc.ReleaseForwardOutPorts(tun.ID); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
 	}
 	s.svc.ResyncNode(tun.InNodeID)
 	if tun.OutNodeID > 0 {

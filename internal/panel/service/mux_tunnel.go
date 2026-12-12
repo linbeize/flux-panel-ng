@@ -185,3 +185,9 @@ func (s *ForwardService) pushMuxForward(fwd db.Forward, tun db.Tunnel, outNode d
 	}
 	return nil
 }
+
+// ReleaseForwardOutPorts clears the per-forward exit ports of a tunnel that has just been
+// switched to the shared-port (mux) mode.
+func (s *ForwardService) ReleaseForwardOutPorts(tunnelID int64) error {
+	return s.gdb.Model(&db.Forward{}).Where("tunnel_id = ?", tunnelID).Update("out_port", 0).Error
+}
