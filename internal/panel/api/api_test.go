@@ -320,6 +320,16 @@ func TestPanelAndAgentEndToEnd(t *testing.T) {
 		t.Fatalf("expected random in_port in [10000,65000], got %d", randFwd.Data.InPort)
 	}
 
+	var exitNodeResp struct {
+		Data db.Node `json:"data"`
+	}
+	doJSON(t, http.MethodPost, ts.URL+"/api/v1/nodes", token, map[string]any{
+		"name":       "local-exit-node",
+		"server_ip":  "127.0.0.1",
+		"port_start": 10000,
+		"port_end":   65000,
+	}, http.StatusCreated, &exitNodeResp)
+
 	var fecTun struct {
 		Data db.Tunnel `json:"data"`
 	}
@@ -327,7 +337,7 @@ func TestPanelAndAgentEndToEnd(t *testing.T) {
 		"name":              "fec-tunnel",
 		"type":              2,
 		"in_node_id":        nodeResp.Data.ID,
-		"out_node_id":       nodeResp.Data.ID,
+		"out_node_id":       exitNodeResp.Data.ID,
 		"fec_enabled":       true,
 		"fec_data_shards":   10,
 		"fec_parity_shards": 3,
