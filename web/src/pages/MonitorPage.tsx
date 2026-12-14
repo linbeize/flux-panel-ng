@@ -65,7 +65,7 @@ export const MonitorPage: React.FC<Props> = ({ topbar }) => {
             </div>
             <button onClick={load} className="af-btn af-btn-outline">
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-              刷新
+              <span className="hidden sm:inline">刷新</span>
             </button>
           </div>
         }

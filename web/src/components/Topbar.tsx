@@ -20,7 +20,7 @@ export const Topbar: React.FC<TopbarProps> = ({
 }) => {
   return (
     <header
-      className="flex items-center justify-between gap-4 border-b px-5 md:px-10 h-[60px] md:h-[94px]"
+      className="flex items-center justify-between gap-2 sm:gap-4 border-b px-3.5 sm:px-5 md:px-10 h-[60px] md:h-[94px]"
       style={{
         background: 'var(--body-bg)',
         borderColor: 'var(--border)',

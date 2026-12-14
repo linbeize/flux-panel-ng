@@ -643,6 +643,7 @@ html[data-skin="graphite"][data-theme="dark"] {
     border-radius: var(--radius);
     box-shadow: var(--shadow-card);
     overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
   }
   .af-table {
     width: 100%;
@@ -761,7 +762,7 @@ html[data-skin="graphite"][data-theme="dark"] {
     }
   }
 
-  @media (max-width: 760px) {
+  @media (max-width: 767px) {
     .af-sidebar {
       position: fixed;
       top: 0;
@@ -773,6 +774,16 @@ html[data-skin="graphite"][data-theme="dark"] {
     }
     .af-sidebar.open {
       transform: translateX(0);
+    }
+    .af-table td {
+      white-space: nowrap;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .af-kpi-cell {
+      padding: 14px;
+      min-height: 118px;
     }
   }
 

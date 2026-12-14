@@ -293,7 +293,7 @@ export const TunnelsPage: React.FC<Props> = ({ isAdmin, topbar }) => {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>
                 入口节点
@@ -323,7 +323,7 @@ export const TunnelsPage: React.FC<Props> = ({ isAdmin, topbar }) => {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-[12px] font-medium mb-1" style={{ color: 'var(--text-dim)' }}>
                 计费方式

@@ -225,7 +225,7 @@ export const App: React.FC = () => {
     });
 
   return (
-    <div className="min-h-screen flex" style={{ background: 'var(--body-bg)', color: 'var(--text)' }}>
+    <div className="min-h-screen flex overflow-x-clip" style={{ background: 'var(--body-bg)', color: 'var(--text)' }}>
       {mobileMenu && (
         <div
           className="fixed inset-0 z-30 bg-black/50 md:hidden"
@@ -234,7 +234,7 @@ export const App: React.FC = () => {
       )}
 
       {/* Left Sticky Sidebar */}
-      <aside className={`af-sidebar sticky top-0 h-screen flex flex-col justify-between ${mobileMenu ? 'open' : ''}`}>
+      <aside className={`af-sidebar fixed inset-y-0 left-0 z-40 md:sticky md:top-0 h-screen flex flex-col justify-between ${mobileMenu ? 'open' : ''}`}>
         <div className="overflow-y-auto">
           <div className="af-sidebar-brand flex items-center gap-3 px-4 py-4">
             <div
