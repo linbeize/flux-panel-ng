@@ -36,16 +36,16 @@ export const LoginPage: React.FC<Props> = ({ onSuccess, theme, onToggleTheme }) 
 
   return (
     <div
-      className="min-h-screen flex items-center justify-center p-0 md:p-6"
+      className="min-h-[100dvh] flex items-center justify-center px-4 py-8 md:p-6"
       style={{ background: 'var(--body-bg)' }}
     >
       <div
-        className="w-full max-w-[1130px] grid grid-cols-1 md:grid-cols-[minmax(0,600px)_minmax(0,530px)] md:min-h-[min(610px,78vh)] overflow-hidden md:border"
+        className="w-full max-w-[420px] md:max-w-[1130px] grid grid-cols-1 md:grid-cols-[minmax(0,600px)_minmax(0,530px)] md:min-h-[min(610px,78vh)] overflow-hidden border"
         style={{ borderColor: 'var(--border)', borderRadius: 'var(--radius-modal)', boxShadow: 'var(--shadow)' }}
       >
         {/* Left brand plate with subtle topographic relief */}
         <div
-          className="relative flex flex-col justify-between p-6 md:p-10 min-h-[168px] md:min-h-0 overflow-hidden"
+          className="relative flex flex-row items-center justify-between gap-3 md:flex-col md:items-stretch md:justify-between px-5 py-4 md:p-10 overflow-hidden"
           style={{ background: 'var(--modal-head)', color: '#f8fafc' }}
         >
           {/* Subtle topographic contour SVG */}
@@ -68,24 +68,42 @@ export const LoginPage: React.FC<Props> = ({ onSuccess, theme, onToggleTheme }) 
             </g>
           </svg>
 
-          {/* Brand mark */}
-          <div className="relative z-10">
+          {/* Mobile compact header + Desktop brand mark */}
+          <div className="relative z-10 flex items-center gap-3 min-w-0 md:block">
             <div
-              className="w-11 h-11 flex items-center justify-center"
+              className="w-9 h-9 md:w-11 md:h-11 shrink-0 flex items-center justify-center"
               style={{
                 background: 'var(--signal)',
                 color: 'var(--on-signal)',
                 borderRadius: 'var(--radius-sm)',
               }}
             >
-              <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2.3">
+              <svg viewBox="0 0 24 24" className="w-4 h-4 md:w-5 md:h-5" fill="none" stroke="currentColor" strokeWidth="2.3">
                 <path d="M13 2L4 14h7l-1 8 10-12h-7l0-8z" strokeLinejoin="miter" />
               </svg>
             </div>
+            <div className="min-w-0 md:hidden">
+              <div className="text-[18px] font-bold tracking-tight leading-tight text-[#f8fafc] truncate">
+                Flux Panel
+              </div>
+              <div className="text-[10.5px] uppercase tracking-[0.12em] text-[#94a3b8] mt-0.5 truncate">
+                内核级 · 中转控制台
+              </div>
+            </div>
           </div>
 
-          {/* Display Title */}
-          <div className="relative z-10 mt-6 md:mt-0">
+          {/* Mobile theme toggle */}
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            title={theme === 'dark' ? '切换浅色模式' : '切换深色模式'}
+            className="relative z-10 md:hidden w-8 h-8 shrink-0 flex items-center justify-center rounded-[3px] border border-white/15 bg-white/10 text-slate-200 cursor-pointer transition"
+          >
+            {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
+
+          {/* Desktop Display Title */}
+          <div className="relative z-10 hidden md:block">
             <h1
               style={{
                 fontSize: 'clamp(32px, 3.7vw, 62px)',
@@ -97,10 +115,10 @@ export const LoginPage: React.FC<Props> = ({ onSuccess, theme, onToggleTheme }) 
             >
               Flux Panel
             </h1>
-            <div className="flex items-center gap-3 mt-3 md:mt-4">
+            <div className="flex items-center gap-3 mt-4">
               <span className="inline-block w-[15px] h-[2px]" style={{ background: 'var(--signal)' }} />
               <span
-                className="text-[12px] md:text-[13px] uppercase"
+                className="text-[13px] uppercase"
                 style={{ letterSpacing: '0.12em', color: '#94a3b8' }}
               >
                 内核级 · 中转控制台
@@ -111,7 +129,7 @@ export const LoginPage: React.FC<Props> = ({ onSuccess, theme, onToggleTheme }) 
 
         {/* Right Form Panel */}
         <div
-          className="relative flex items-center justify-center p-6 md:p-10 md:border-l"
+          className="relative flex items-center justify-center p-5 sm:p-6 md:p-10 md:border-l"
           style={{
             background: 'var(--panel)',
             borderColor: 'var(--border)',
@@ -121,7 +139,7 @@ export const LoginPage: React.FC<Props> = ({ onSuccess, theme, onToggleTheme }) 
             type="button"
             onClick={onToggleTheme}
             title={theme === 'dark' ? '切换浅色模式' : '切换深色模式'}
-            className="absolute top-[18px] right-[18px] w-9 h-9 flex items-center justify-center rounded-[3px] border cursor-pointer transition"
+            className="hidden md:flex absolute top-[18px] right-[18px] w-9 h-9 items-center justify-center rounded-[3px] border cursor-pointer transition"
             style={{
               background: 'var(--surface)',
               borderColor: 'var(--border)',
@@ -132,10 +150,10 @@ export const LoginPage: React.FC<Props> = ({ onSuccess, theme, onToggleTheme }) 
           </button>
 
           <div className="w-full max-w-[355px]">
-            <div className="mb-7">
+            <div className="mb-5 md:mb-7">
               <h2
                 style={{
-                  fontSize: 'clamp(27px, 2.3vw, 36px)',
+                  fontSize: 'clamp(24px, 2.3vw, 36px)',
                   fontWeight: 700,
                   letterSpacing: '-0.04em',
                   lineHeight: 1.1,
@@ -143,7 +161,7 @@ export const LoginPage: React.FC<Props> = ({ onSuccess, theme, onToggleTheme }) 
               >
                 欢迎回来
               </h2>
-              <p className="text-[13px] mt-1.5" style={{ color: 'var(--text-faint)' }}>
+              <p className="text-[12.5px] md:text-[13px] mt-1.5" style={{ color: 'var(--text-faint)' }}>
                 登录以管理节点、隧道与内核转发规则
               </p>
             </div>
@@ -155,6 +173,7 @@ export const LoginPage: React.FC<Props> = ({ onSuccess, theme, onToggleTheme }) 
                 </label>
                 <input
                   type="text"
+                  autoComplete="username"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   required
@@ -169,6 +188,7 @@ export const LoginPage: React.FC<Props> = ({ onSuccess, theme, onToggleTheme }) 
                 </label>
                 <input
                   type="password"
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
