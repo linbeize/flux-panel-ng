@@ -18,6 +18,7 @@ import {
   Users,
 } from 'lucide-react';
 import { apiFetch, clearToken, getToken } from './api';
+import { ConfirmViewport, ToastViewport, toast } from './components/Feedback';
 import { Modal } from './components/Modal';
 const pageLoaders = [
   () => import('./pages/AnnouncementsPage'),
@@ -66,7 +67,7 @@ const SKINS: { id: SkinMode; label: string; dot: string }[] = [
   { id: 'blue', label: '极简蓝', dot: '#2563eb' },
   { id: 'orange', label: '工业橙', dot: '#ea580c' },
   { id: 'cyber', label: '暗夜青', dot: '#22d3ee' },
-  { id: 'graphite', label: '经典石墨', dot: '#e0f04a' },
+  { id: 'graphite', label: '经典石墨', dot: '#34433e' },
 ];
 
 function initialSkin(): SkinMode {
@@ -190,6 +191,7 @@ export const App: React.FC = () => {
       setSecOpen(false);
       setOldPwd('');
       setNewPwd('');
+      toast('登录密码已更新', 'ok');
     } catch (err: any) {
       setPwdMsg(err.message);
     }
@@ -282,7 +284,10 @@ export const App: React.FC = () => {
 
             <div className="flex items-center gap-0.5 shrink-0">
               <button
-                onClick={() => setSecOpen(true)}
+                onClick={() => {
+                  setMobileMenu(false);
+                  setSecOpen(true);
+                }}
                 title="用户设置"
                 className="w-7 h-7 flex items-center justify-center rounded-[4px] opacity-75 hover:opacity-100 hover:bg-black/10 transition cursor-pointer"
               >
@@ -413,6 +418,7 @@ export const App: React.FC = () => {
                     type="password"
                     value={oldPwd}
                     onChange={(e) => setOldPwd(e.target.value)}
+                    placeholder="请输入当前密码"
                     required
                     className="af-input"
                   />
@@ -425,6 +431,7 @@ export const App: React.FC = () => {
                     type="password"
                     value={newPwd}
                     onChange={(e) => setNewPwd(e.target.value)}
+                    placeholder="至少 6 位新密码"
                     required
                     minLength={6}
                     className="af-input"
@@ -444,6 +451,8 @@ export const App: React.FC = () => {
           </div>
         </div>
       </Modal>
+      <ToastViewport />
+      <ConfirmViewport />
     </div>
   );
 };

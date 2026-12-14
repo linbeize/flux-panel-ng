@@ -25,6 +25,12 @@ function buildMiniSpark(history: number[]): string {
     .join(' ');
 }
 
+function usageColor(pct: number, base: string): string {
+  if (pct >= 90) return 'var(--err)';
+  if (pct >= 75) return 'var(--warn)';
+  return base;
+}
+
 export const MonitorPage: React.FC<Props> = ({ topbar }) => {
   const [view, setView] = useState<'card' | 'list'>('card');
   const [data, setData] = useState<MonitorResponse | null>(null);
@@ -63,7 +69,7 @@ export const MonitorPage: React.FC<Props> = ({ topbar }) => {
                 列表
               </button>
             </div>
-            <button onClick={load} className="af-btn af-btn-outline">
+            <button onClick={load} aria-label="刷新" className="af-btn af-btn-outline">
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">刷新</span>
             </button>
@@ -180,7 +186,9 @@ const MonitorCard: React.FC<{ node: MonitorNodeItem }> = ({ node }) => {
             <h3 className="text-[14.5px] font-semibold">{node.name}</h3>
           </div>
           <div className="mono text-[11.5px] mt-1" style={{ color: 'var(--text-faint)' }}>
-            {node.os ? `${node.os}/${node.arch}` : '-'} · {node.kernel || 'kernel'} · 运行 {formatUptime(node.uptime_seconds)}
+            {node.status === 1
+              ? `${node.os ? `${node.os}/${node.arch}` : '-'} · ${node.kernel || 'kernel'} · 运行 ${formatUptime(node.uptime_seconds)}`
+              : '尚未连接'}
           </div>
         </div>
         <div className="flex items-center gap-1">
@@ -197,7 +205,7 @@ const MonitorCard: React.FC<{ node: MonitorNodeItem }> = ({ node }) => {
             <span>{node.cpu_percent.toFixed(1)}%</span>
           </div>
           <div className="af-mini-bar">
-            <div className="af-mini-fill" style={{ width: `${cpuPct}%`, background: 'var(--accent)' }} />
+            <div className="af-mini-fill" style={{ width: `${cpuPct}%`, background: usageColor(cpuPct, 'var(--accent)') }} />
           </div>
         </div>
         <div>
@@ -206,7 +214,7 @@ const MonitorCard: React.FC<{ node: MonitorNodeItem }> = ({ node }) => {
             <span>{memPct}%</span>
           </div>
           <div className="af-mini-bar">
-            <div className="af-mini-fill" style={{ width: `${memPct}%`, background: 'var(--c-violet)' }} />
+            <div className="af-mini-fill" style={{ width: `${memPct}%`, background: usageColor(memPct, 'var(--c-violet)') }} />
           </div>
         </div>
         <div>
@@ -215,7 +223,7 @@ const MonitorCard: React.FC<{ node: MonitorNodeItem }> = ({ node }) => {
             <span>{diskPct}%</span>
           </div>
           <div className="af-mini-bar">
-            <div className="af-mini-fill" style={{ width: `${diskPct}%`, background: 'var(--c-green)' }} />
+            <div className="af-mini-fill" style={{ width: `${diskPct}%`, background: usageColor(diskPct, 'var(--c-green)') }} />
           </div>
         </div>
       </div>
@@ -227,23 +235,33 @@ const MonitorCard: React.FC<{ node: MonitorNodeItem }> = ({ node }) => {
           <span className="tnum">{formatSpeed(node.net_rx_bps + node.net_tx_bps + node.fwd_in_bps + node.fwd_out_bps)}</span>
         </div>
         <svg viewBox="0 0 100 24" className="w-full h-7" preserveAspectRatio="none">
-          <polyline fill="none" stroke="var(--ok)" strokeWidth="1.5" vectorEffect="non-scaling-stroke" points={spark} />
+          <polyline
+            fill="none"
+            stroke={node.status === 1 ? 'var(--ok)' : 'var(--border)'}
+            strokeWidth="1.5"
+            vectorEffect="non-scaling-stroke"
+            points={spark}
+          />
         </svg>
       </div>
 
       {/* Key-Value Metrics */}
-      <div className="grid grid-cols-2 text-[12px] mono tnum">
-        <div className="py-1.5 border-t flex justify-between pr-3" style={{ borderColor: 'var(--border-soft)' }}>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 text-[12px] mono tnum">
+        <div className="py-1.5 border-t flex justify-between gap-2" style={{ borderColor: 'var(--border-soft)' }}>
           <span style={{ color: 'var(--text-faint)' }}>网卡</span>
           <span>↓{formatSpeed(node.net_rx_bps)} ↑{formatSpeed(node.net_tx_bps)}</span>
         </div>
-        <div className="py-1.5 border-t flex justify-between" style={{ borderColor: 'var(--border-soft)' }}>
+        <div className="py-1.5 border-t flex justify-between gap-2" style={{ borderColor: 'var(--border-soft)' }}>
           <span style={{ color: 'var(--text-faint)' }}>转发</span>
           <span>↓{formatSpeed(node.fwd_in_bps)} ↑{formatSpeed(node.fwd_out_bps)}</span>
         </div>
-        <div className="py-1.5 border-t flex justify-between" style={{ borderColor: 'var(--border-soft)' }}>
+        <div className="py-1.5 border-t flex justify-between gap-2" style={{ borderColor: 'var(--border-soft)' }}>
           <span style={{ color: 'var(--text-faint)' }}>负载</span>
           <span>{node.load1.toFixed(2)}</span>
+        </div>
+        <div className="py-1.5 border-t flex justify-between gap-2" style={{ borderColor: 'var(--border-soft)' }}>
+          <span style={{ color: 'var(--text-faint)' }}>内存详情</span>
+          <span>{node.mem_total_bytes ? `${formatBytes(node.mem_used_bytes)} / ${formatBytes(node.mem_total_bytes)}` : '-'}</span>
         </div>
       </div>
     </div>

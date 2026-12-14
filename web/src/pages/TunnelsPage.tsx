@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Edit2, Plus, Trash2 } from 'lucide-react';
+import { Edit2, GitBranch, Plus, Trash2 } from 'lucide-react';
 import { apiFetch } from '../api';
+import { confirmDialog, toast } from '../components/Feedback';
 import { Modal } from '../components/Modal';
 import { Select } from '../components/Select';
 import { Topbar } from '../components/Topbar';
@@ -140,11 +141,13 @@ export const TunnelsPage: React.FC<Props> = ({ isAdmin, topbar }) => {
           method: 'PUT',
           body: JSON.stringify(payload),
         });
+        toast('隧道已更新', 'ok');
       } else {
         await apiFetch('/api/v1/tunnels', {
           method: 'POST',
           body: JSON.stringify(payload),
         });
+        toast('隧道已创建', 'ok');
       }
       setOpen(false);
       await load();
@@ -154,9 +157,16 @@ export const TunnelsPage: React.FC<Props> = ({ isAdmin, topbar }) => {
   };
 
   const handleDelete = async (id: number) => {
-    if (!confirm('确认删除该隧道？')) return;
+    const ok = await confirmDialog({
+      title: '删除隧道',
+      message: '确认删除该隧道？关联此隧道的转发规则需先删除或迁移。',
+      confirmText: '确认删除',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await apiFetch(`/api/v1/tunnels/${id}`, { method: 'DELETE' });
+      toast('隧道已删除', 'ok');
       await load();
     } catch (err: any) {
       setError(err.message);
@@ -178,87 +188,99 @@ export const TunnelsPage: React.FC<Props> = ({ isAdmin, topbar }) => {
         {...topbar}
       />
 
-      <main className="flex-1 px-5 md:px-10 py-6 space-y-4 max-w-[1760px] w-full mx-auto">
+      <main className="flex-1 px-3.5 sm:px-5 md:px-10 py-5 md:py-6 space-y-4 max-w-[1760px] w-full mx-auto">
         {error && <div className="af-alert err">{error}</div>}
 
-        <div className="af-table-wrap">
-          <table className="af-table">
-            <thead>
-              <tr>
-                <th>名称</th>
-                <th>模式</th>
-                <th>转发引擎</th>
-                <th>协议</th>
-                <th>路径</th>
-                <th>计费倍率</th>
-                {isAdmin && <th className="text-right">操作</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {customTunnels.map((t) => (
-                <tr key={t.id} className={t.status === 1 ? 'rs-ok' : 'rs-off'}>
-                  <td>
-                    <span className="font-semibold text-[13px]">{t.name}</span>
-                  </td>
-                  <td>
-                    <div className="flex items-center gap-1.5">
-                      <span className={`af-badge ${t.type === 1 ? 'slate' : 'warn'}`}>
-                        {t.type === 1 ? '直连' : t.fec_enabled ? 'FEC 隧道' : 'TLS 隧道'}
-                      </span>
-                      {t.type === 2 && t.fec_enabled && (
-                        <span className="af-badge ok mono">
-                          {t.fec_data_shards || 10}+{t.fec_parity_shards || 3} · {t.fec_encrypt ? 'AES' : '明文'}
-                        </span>
-                      )}
-                      {t.type === 2 && t.fec_enabled && (
-                        <span className={`af-badge mono ${t.mux ? 'ok' : 'slate'}`} title={t.mux ? '多条规则共用同一个出口端口' : '每条规则各占一个出口端口（旧模式）'}>
-                          {t.mux ? `复用 :${t.out_port}` : '独立端口'}
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                  <td>
-                    <span className="mono text-[12px]">{t.engine}</span>
-                  </td>
-                  <td>
-                    <span className="mono text-[11.5px] uppercase">{t.protocol}</span>
-                  </td>
-                  <td className="text-[12.5px]">
-                    {t.type === 1
-                      ? nodeName(t.in_node_id)
-                      : `${nodeName(t.in_node_id)} → ${nodeName(t.out_node_id)}`}
-                  </td>
-                  <td>
-                    <span className="mono text-[12px] tnum" style={{ color: 'var(--text-dim)' }}>
-                      {t.flow_mode === 1 ? '单向' : '双向'} ×{t.traffic_ratio}
-                    </span>
-                  </td>
-                  {isAdmin && (
-                    <td className="text-right whitespace-nowrap">
-                      <button onClick={() => openEdit(t)} className="af-icon-btn" title="编辑">
-                        <Edit2 className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        onClick={() => handleDelete(t.id)}
-                        className="af-icon-btn af-icon-btn-err"
-                        title="删除"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </td>
-                  )}
-                </tr>
-              ))}
-              {customTunnels.length === 0 && (
+        {customTunnels.length > 0 ? (
+          <div className="af-table-wrap">
+            <table className="af-table">
+              <thead>
                 <tr>
-                  <td colSpan={7} className="py-10 text-center" style={{ color: 'var(--text-faint)' }}>
-                    暂无跨节点隧道。直连转发已随节点自动提供，如需入口→出口中转，请点击「新建隧道」。
-                  </td>
+                  <th>名称</th>
+                  <th>模式</th>
+                  <th>转发引擎</th>
+                  <th>协议</th>
+                  <th>路径</th>
+                  <th>计费倍率</th>
+                  {isAdmin && <th className="text-right">操作</th>}
                 </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {customTunnels.map((t) => (
+                  <tr key={t.id} className={t.status === 1 ? 'rs-ok' : 'rs-off'}>
+                    <td>
+                      <span className="font-semibold text-[13px]">{t.name}</span>
+                    </td>
+                    <td>
+                      <div className="flex items-center gap-1.5">
+                        <span className={`af-badge ${t.type === 1 ? 'slate' : 'warn'}`}>
+                          {t.type === 1 ? '直连' : t.fec_enabled ? 'FEC 隧道' : 'TLS 隧道'}
+                        </span>
+                        {t.type === 2 && t.fec_enabled && (
+                          <span className="af-badge ok mono">
+                            {t.fec_data_shards || 10}+{t.fec_parity_shards || 3} · {t.fec_encrypt ? 'AES' : '明文'}
+                          </span>
+                        )}
+                        {t.type === 2 && t.fec_enabled && (
+                          <span className={`af-badge mono ${t.mux ? 'ok' : 'slate'}`} title={t.mux ? '多条规则共用同一个出口端口' : '每条规则各占一个出口端口（旧模式）'}>
+                            {t.mux ? `复用 :${t.out_port}` : '独立端口'}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td>
+                      <span className="mono text-[12px]">{t.engine}</span>
+                    </td>
+                    <td>
+                      <span className="mono text-[11.5px] uppercase">{t.protocol}</span>
+                    </td>
+                    <td className="text-[12.5px]">
+                      {t.type === 1
+                        ? nodeName(t.in_node_id)
+                        : `${nodeName(t.in_node_id)} → ${nodeName(t.out_node_id)}`}
+                    </td>
+                    <td>
+                      <span className="mono text-[12px] tnum" style={{ color: 'var(--text-dim)' }}>
+                        {t.flow_mode === 1 ? '单向' : '双向'} ×{t.traffic_ratio}
+                      </span>
+                    </td>
+                    {isAdmin && (
+                      <td className="text-right whitespace-nowrap">
+                        <button onClick={() => openEdit(t)} className="af-icon-btn" title="编辑">
+                          <Edit2 className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          onClick={() => handleDelete(t.id)}
+                          className="af-icon-btn af-icon-btn-err"
+                          title="删除"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="af-card py-14 px-6 flex flex-col items-center justify-center text-center">
+            <div
+              className="w-12 h-12 flex items-center justify-center border rounded-[3px] mb-3"
+              style={{ borderColor: 'var(--border)', background: 'var(--bg-soft)', color: 'var(--text-faint)' }}
+            >
+              <GitBranch className="h-5 w-5" strokeWidth={1.6} />
+            </div>
+            <p className="text-[13px] max-w-md leading-relaxed" style={{ color: 'var(--text-faint)' }}>
+              暂无跨节点隧道。直连转发已随节点自动提供，如需入口→出口加密或 FEC 中转，请创建一条隧道。
+            </p>
+            {isAdmin && (
+              <button onClick={openCreate} className="af-btn af-btn-lime af-btn-sm mt-4">
+                <Plus className="h-3.5 w-3.5" /> 新建隧道
+              </button>
+            )}
+          </div>
+        )}
       </main>
 
       <Modal open={open} title={editing ? '编辑隧道' : '新建隧道'} onClose={() => setOpen(false)}>
@@ -271,7 +293,7 @@ export const TunnelsPage: React.FC<Props> = ({ isAdmin, topbar }) => {
               value={name}
               onChange={(e) => setName(e.target.value)}
               required
-              placeholder="例如：内核直连转发"
+              placeholder="例如：日本→美西 FEC"
               className="af-input"
             />
           </div>

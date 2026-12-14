@@ -13,6 +13,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { apiFetch, formatBytes, formatSpeed } from '../api';
+import { confirmDialog, toast } from '../components/Feedback';
 import { Modal } from '../components/Modal';
 import { Select } from '../components/Select';
 import { Topbar } from '../components/Topbar';
@@ -39,7 +40,7 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
   // A node may list several addresses (comma / space / newline separated).
   const entryAddrs = (f: Forward): string[] => {
     const raw = nodeIPs[tunnelById(f.tunnel_id)?.in_node_id ?? 0] || '';
-    const hosts = raw.split(/[s,;，；]+/).filter(Boolean);
+    const hosts = raw.split(/[\s,;，；]+/).filter(Boolean);
     return (hosts.length ? hosts : ['']).map((ip) => {
       const host = ip.includes(':') && !ip.startsWith('[') ? `[${ip}]` : ip;
       return `${host}:${f.in_port}`;
@@ -110,6 +111,7 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
   const copyTarget = (key: string, val: string) => {
     navigator.clipboard.writeText(val);
     setCopiedId(key);
+    toast('已复制到剪贴板', 'ok');
     setTimeout(() => setCopiedId(''), 1200);
   };
 
@@ -165,8 +167,10 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
       });
       if (editing) {
         await apiFetch(`/api/v1/forwards/${editing.id}`, { method: 'PUT', body });
+        toast('转发规则已更新', 'ok');
       } else {
         await apiFetch('/api/v1/forwards', { method: 'POST', body });
+        toast('转发规则已创建', 'ok');
       }
       setOpen(false);
       await load();
@@ -186,7 +190,7 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
       a.download = `flux-forwards-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
-      setNotice(`已导出 ${items.length} 条转发规则`);
+      toast(`已导出 ${items.length} 条转发规则`, 'ok');
     } catch (err: any) {
       setError(err.message);
     }
@@ -207,7 +211,7 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
       );
       setImportOpen(false);
       setImportJSON('');
-      setNotice(`批量导入完成：成功 ${res.created} 条，失败 ${res.failed} 条`);
+      toast(`批量导入完成：成功 ${res.created} 条，失败 ${res.failed} 条`, res.failed > 0 ? 'info' : 'ok');
       await load();
     } catch (err: any) {
       setError(err.message || 'JSON 格式错误');
@@ -218,6 +222,7 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
     setError('');
     try {
       await apiFetch(`/api/v1/forwards/${id}/toggle`, { method: 'POST' });
+      toast('规则状态已切换', 'ok');
       await load();
     } catch (err: any) {
       setError(err.message);
@@ -225,10 +230,17 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
   };
 
   const handleDelete = async (id: number) => {
-    if (!confirm('确认删除该转发规则？')) return;
+    const ok = await confirmDialog({
+      title: '删除转发规则',
+      message: '确认删除该转发规则？删除后节点上的端口监听将立即停止。',
+      confirmText: '确认删除',
+      danger: true,
+    });
+    if (!ok) return;
     setError('');
     try {
       await apiFetch(`/api/v1/forwards/${id}`, { method: 'DELETE' });
+      toast('转发规则已删除', 'ok');
       await load();
     } catch (err: any) {
       setError(err.message);
@@ -287,7 +299,7 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
         {...topbar}
       />
 
-      <main className="flex-1 px-5 md:px-10 py-6 space-y-4 max-w-[1760px] w-full mx-auto">
+      <main className="flex-1 px-3.5 sm:px-5 md:px-10 py-5 md:py-6 space-y-4 max-w-[1760px] w-full mx-auto">
         {notice && <div className="af-alert">{notice}</div>}
         {error && <div className="af-alert err">{error}</div>}
 
@@ -319,8 +331,101 @@ export const ForwardsPage: React.FC<Props> = ({ topbar }) => {
           </div>
         </div>
 
-        {/* Dense Table */}
-        <div className="af-table-wrap">
+        {/* Mobile Card View */}
+        <div className="md:hidden space-y-3">
+          {filtered.map((f) => {
+            const tun = tunnelById(f.tunnel_id);
+            const lat = latencies[f.id];
+            return (
+              <div key={f.id} className="af-card p-4 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-[14px] truncate">{f.name}</span>
+                      <span className={`af-badge ${tun?.type === 2 ? 'warn' : 'slate'}`}>
+                        {tun?.type === 2 ? (tun.fec_enabled ? 'FEC 隧道' : 'TLS 隧道') : '直连'}
+                      </span>
+                    </div>
+                    <div className="mono text-[11px] uppercase mt-1" style={{ color: 'var(--text-faint)' }}>
+                      {tun ? tun.protocol : 'tcp'} · {tun ? (tun.type === 2 ? 'userspace' : f.engine || tun.engine) : '-'}
+                    </div>
+                  </div>
+                  <span className={`af-badge shrink-0 ${f.status === 1 ? 'ok' : 'warn'}`}>
+                    <span className="af-dot" />
+                    {f.status === 1 ? '启用' : '暂停'}
+                  </span>
+                </div>
+
+                <div className="space-y-1.5 pt-2 border-t text-[12px]" style={{ borderColor: 'var(--border-soft)' }}>
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="shrink-0" style={{ color: 'var(--text-faint)' }}>入口</span>
+                    <button
+                      type="button"
+                      onClick={() => copyTarget(`mp-${f.id}`, entryAddrs(f).join('\n'))}
+                      className="mono font-semibold tnum text-right inline-flex items-start gap-1 hover:underline cursor-pointer"
+                    >
+                      <span className="flex flex-col items-end">
+                        {entryAddrs(f).map((a) => (
+                          <span key={a}>{a}</span>
+                        ))}
+                      </span>
+                      <Copy className="h-3 w-3 mt-0.5 opacity-60 shrink-0" />
+                    </button>
+                  </div>
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="shrink-0" style={{ color: 'var(--text-faint)' }}>目标</span>
+                    <button
+                      type="button"
+                      onClick={() => copyTarget(`mt-${f.id}`, f.remote_addr)}
+                      className="mono tnum text-right inline-flex items-center gap-1 hover:underline cursor-pointer break-all"
+                      style={{ color: 'var(--text-dim)' }}
+                    >
+                      <span>{f.remote_addr}</span>
+                      <Copy className="h-3 w-3 opacity-60 shrink-0" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-2 border-t" style={{ borderColor: 'var(--border-soft)' }}>
+                  <div className="mono text-[11px] tnum">
+                    <div style={{ color: 'var(--ok)' }}>↓ {formatSpeed(f.in_bps || 0)} · {formatBytes(f.in_flow)}</div>
+                    <div style={{ color: 'var(--text-dim)' }}>↑ {formatSpeed(f.out_bps || 0)} · {formatBytes(f.out_flow)}</div>
+                  </div>
+                  <div className="inline-flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleDiagnose(f)}
+                      className={`af-badge cursor-pointer ${lat ? (lat.ok ? 'ok' : 'err') : ''}`}
+                    >
+                      <Zap className="h-3 w-3" />
+                      {lat ? lat.text : '测速'}
+                    </button>
+                    <button onClick={() => handleToggle(f.id)} className="af-icon-btn" title={f.status === 1 ? '暂停' : '启用'}>
+                      {f.status === 1 ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                    </button>
+                    <button onClick={() => openEdit(f)} className="af-icon-btn" title="编辑">
+                      <Edit2 className="h-3.5 w-3.5" />
+                    </button>
+                    <button onClick={() => openClone(f)} className="af-icon-btn" title="复制规则">
+                      <Copy className="h-3.5 w-3.5" />
+                    </button>
+                    <button onClick={() => handleDelete(f.id)} className="af-icon-btn af-icon-btn-err" title="删除">
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+          {filtered.length === 0 && (
+            <div className="af-card py-10 text-center text-[13px]" style={{ color: 'var(--text-faint)' }}>
+              暂无匹配的转发规则，点击右上角「新建规则」或「导入…」开始使用。
+            </div>
+          )}
+        </div>
+
+        {/* Dense Table (Desktop) */}
+        <div className="hidden md:block af-table-wrap">
           <table className="af-table">
             <thead>
               <tr>

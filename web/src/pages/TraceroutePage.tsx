@@ -187,8 +187,7 @@ export const TraceroutePage: React.FC<Props> = ({ initialNodeId, topbar }) => {
               disabled={loading || !nodeId || selectedNode?.status !== 1}
               className="af-btn af-btn-lime !h-[38px]"
             >
-              <Play className="h-3.5 w-3.5" />
-              {loading ? <><Spinner size="sm" /> 追踪中</> : '开始测试'}
+              {loading ? <><Spinner size="sm" /> 追踪中</> : <><Play className="h-3.5 w-3.5" /> 开始测试</>}
             </button>
           </div>
 

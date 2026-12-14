@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Copy, Edit2, Plus, Route, Terminal, Trash2 } from 'lucide-react';
 import { apiFetch, formatBytes, formatUptime } from '../api';
+import { confirmDialog, toast } from '../components/Feedback';
 import { Modal } from '../components/Modal';
 import { TableSkeleton } from '../components/Loading';
 import { Topbar } from '../components/Topbar';
@@ -85,8 +86,10 @@ export const NodesPage: React.FC<Props> = ({ isAdmin, topbar, onOpenTraceroute }
       });
       if (editing) {
         await apiFetch(`/api/v1/nodes/${editing.id}`, { method: 'PUT', body });
+        toast('节点已更新', 'ok');
       } else {
         await apiFetch('/api/v1/nodes', { method: 'POST', body });
+        toast('节点已添加', 'ok');
       }
       setEditOpen(false);
       await load();
@@ -96,9 +99,16 @@ export const NodesPage: React.FC<Props> = ({ isAdmin, topbar, onOpenTraceroute }
   };
 
   const handleDelete = async (id: number) => {
-    if (!confirm('确认删除该节点？')) return;
+    const ok = await confirmDialog({
+      title: '删除节点',
+      message: '确认删除该节点？相关直连转发若存在需先清理。',
+      confirmText: '确认删除',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await apiFetch(`/api/v1/nodes/${id}`, { method: 'DELETE' });
+      toast('节点已删除', 'ok');
       await load();
     } catch (err: any) {
       setError(err.message);
@@ -124,6 +134,7 @@ export const NodesPage: React.FC<Props> = ({ isAdmin, topbar, onOpenTraceroute }
   const copyText = (key: string, text: string) => {
     navigator.clipboard.writeText(text);
     setCopiedKey(key);
+    toast('已复制到剪贴板', 'ok');
     setTimeout(() => setCopiedKey(''), 1500);
   };
 
@@ -142,10 +153,85 @@ export const NodesPage: React.FC<Props> = ({ isAdmin, topbar, onOpenTraceroute }
         {...topbar}
       />
 
-      <main className="flex-1 px-5 md:px-10 py-6 space-y-4 max-w-[1760px] w-full mx-auto">
+      <main className="flex-1 px-3.5 sm:px-5 md:px-10 py-5 md:py-6 space-y-4 max-w-[1760px] w-full mx-auto">
         {error && <div className="af-alert err">{error}</div>}
 
-        <div className="af-table-wrap">
+        {/* Mobile Card View */}
+        <div className="md:hidden space-y-3">
+          {nodes.map((n) => (
+            <div key={n.id} className="af-card p-4 space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className={`af-badge ${n.status === 1 ? 'ok' : ''}`}>
+                      <span className="af-dot" />
+                      {n.status === 1 ? '在线' : '离线'}
+                    </span>
+                    <span className="font-semibold text-[14px] truncate">{n.name}</span>
+                  </div>
+                  <div className="mono text-[11px] mt-1" style={{ color: 'var(--text-faint)' }}>
+                    #{n.id} · {n.version || '未连接'} · 端口 {n.port_start}-{n.port_end}
+                  </div>
+                </div>
+              </div>
+
+              <div className="mono text-[12px] space-y-0.5 pt-2 border-t" style={{ borderColor: 'var(--border-soft)' }}>
+                {n.server_ip.split(/[\s,;，；]+/).filter(Boolean).map((a) => (
+                  <div key={a}>{a}</div>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {n.status === 1 ? (
+                  <>
+                    <span className={`af-badge ${n.nftables_ready ? 'ok' : ''}`}>nftables</span>
+                    <span className={`af-badge ${n.tc_ready ? 'ok' : ''}`}>tc 限速</span>
+                    <span className={`af-badge ${n.ebpf_ready ? 'ok' : ''}`}>eBPF BTF</span>
+                    <span className="af-badge slate">userspace</span>
+                  </>
+                ) : (
+                  <span className="af-badge">离线未上报能力</span>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-2 border-t" style={{ borderColor: 'var(--border-soft)' }}>
+                <span className="mono text-[11px] tnum truncate" style={{ color: 'var(--text-faint)' }}>
+                  {n.os ? `${n.os}/${n.arch}` : '-'} · 内存 {n.mem_total_bytes ? formatBytes(n.mem_used_bytes) : '-'}
+                </span>
+                <div className="inline-flex items-center gap-1 shrink-0">
+                  <button
+                    onClick={() => onOpenTraceroute(n.id)}
+                    disabled={n.status !== 1}
+                    className="af-btn af-btn-outline af-btn-sm disabled:opacity-45"
+                  >
+                    <Route className="h-3.5 w-3.5" /> 测速
+                  </button>
+                  {isAdmin && (
+                    <>
+                      <button onClick={() => openInstall(n.id)} className="af-btn af-btn-outline af-btn-sm">
+                        <Terminal className="h-3.5 w-3.5" /> 部署
+                      </button>
+                      <button onClick={() => openEdit(n)} className="af-icon-btn" title="编辑">
+                        <Edit2 className="h-3.5 w-3.5" />
+                      </button>
+                      <button onClick={() => handleDelete(n.id)} className="af-icon-btn af-icon-btn-err" title="删除">
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+          ))}
+          {!loading && nodes.length === 0 && (
+            <div className="af-card py-10 text-center text-[13px]" style={{ color: 'var(--text-faint)' }}>
+              暂无节点，点击右上角「添加节点」接入一台服务器。
+            </div>
+          )}
+        </div>
+
+        {/* Desktop Table View */}
+        <div className="hidden md:block af-table-wrap">
           <table className="af-table">
             <thead>
               <tr>
@@ -168,7 +254,7 @@ export const NodesPage: React.FC<Props> = ({ isAdmin, topbar, onOpenTraceroute }
                   </td>
                   <td>
                     <div className="mono text-[12.5px] space-y-0.5">
-                      {n.server_ip.split(/[s,;，；]+/).filter(Boolean).map((a) => (
+                      {n.server_ip.split(/[\s,;，；]+/).filter(Boolean).map((a) => (
                         <div key={a}>{a}</div>
                       ))}
                     </div>
@@ -177,12 +263,16 @@ export const NodesPage: React.FC<Props> = ({ isAdmin, topbar, onOpenTraceroute }
                     </div>
                   </td>
                   <td>
-                    <div className="flex flex-wrap gap-1.5">
-                      <span className={`af-badge ${n.nftables_ready ? 'ok' : ''}`}>nftables</span>
-                      <span className={`af-badge ${n.tc_ready ? 'ok' : ''}`}>tc 限速</span>
-                      <span className={`af-badge ${n.ebpf_ready ? 'ok' : ''}`}>eBPF BTF</span>
-                      <span className={`af-badge ${n.status === 1 ? 'slate' : ''}`}>userspace</span>
-                    </div>
+                    {n.status === 1 ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        <span className={`af-badge ${n.nftables_ready ? 'ok' : ''}`}>nftables</span>
+                        <span className={`af-badge ${n.tc_ready ? 'ok' : ''}`}>tc 限速</span>
+                        <span className={`af-badge ${n.ebpf_ready ? 'ok' : ''}`}>eBPF BTF</span>
+                        <span className="af-badge slate">userspace</span>
+                      </div>
+                    ) : (
+                      <span className="af-badge">离线未上报</span>
+                    )}
                   </td>
                   <td>
                     <div className="mono text-[12px] tnum">
@@ -234,7 +324,6 @@ export const NodesPage: React.FC<Props> = ({ isAdmin, topbar, onOpenTraceroute }
                   </td>
                 </tr>
               ))}
-              {loading && nodes.length === 0 && <TableSkeleton cols={6} />}
               {loading && nodes.length === 0 && <TableSkeleton cols={6} />}
               {!loading && nodes.length === 0 && (
                 <tr>

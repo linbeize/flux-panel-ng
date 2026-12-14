@@ -45,29 +45,27 @@ export const StatsPage: React.FC<Props> = ({ topbar }) => {
       <Topbar
         title="流量统计"
         subtitle="多时间维度流量趋势分析与线路用量排名"
-        actions={
-          <div className="af-seg flex-wrap">
+        {...topbar}
+      />
+
+      <main className="flex-1 px-3.5 sm:px-5 md:px-10 py-5 md:py-6 space-y-5 max-w-[1760px] w-full mx-auto">
+        {/* Compact Summary Strip + Range Switcher */}
+        <div className="af-card px-4 sm:px-5 py-3.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          <div className="af-seg overflow-x-auto max-w-full">
             {RANGES.map((r) => (
               <button
                 key={r.id}
                 onClick={() => setRange(r.id)}
-                className={range === r.id ? 'active' : ''}
+                className={range === r.id ? 'active shrink-0' : 'shrink-0'}
               >
                 {r.label}
               </button>
             ))}
           </div>
-        }
-        {...topbar}
-      />
-
-      <main className="flex-1 px-5 md:px-10 py-6 space-y-5 max-w-[1760px] w-full mx-auto">
-        {/* Compact Summary Strip */}
-        <div className="af-card px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-6 text-[13px] mono tnum">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[12.5px] mono tnum">
             <span>
               <span style={{ color: 'var(--text-faint)' }}>区间总计 </span>
-              <strong className="text-[15px]">{formatBytes(grand)}</strong>
+              <strong className="text-[14.5px]">{formatBytes(grand)}</strong>
             </span>
             <span>
               <span style={{ color: 'var(--text-faint)' }}>下行入站 </span>
@@ -77,9 +75,9 @@ export const StatsPage: React.FC<Props> = ({ topbar }) => {
               <span style={{ color: 'var(--text-faint)' }}>上行出站 </span>
               <span>{formatBytes(totalOut)}</span>
             </span>
-          </div>
-          <div className="mono text-[12px] tnum" style={{ color: 'var(--text-faint)' }}>
-            {loading ? '加载中...' : `${top.length} 条有流量线路`}
+            <span style={{ color: 'var(--text-faint)' }}>
+              {loading ? '加载中...' : `${top.length} 条有流量线路`}
+            </span>
           </div>
         </div>
 
@@ -167,7 +165,7 @@ export const StatsPage: React.FC<Props> = ({ topbar }) => {
                     <td className="font-semibold text-[13px]">{item.name}</td>
                     <td>
                       <span className={`af-badge ${item.tunnel_type === 2 ? 'warn' : 'slate'}`}>
-                        {item.tunnel_type === 2 ? 'TLS' : '直连'}
+                        {item.tunnel_type === 2 ? '隧道' : '直连'}
                       </span>
                     </td>
                     <td className="mono text-[12px] tnum">{formatBytes(item.in_bytes)}</td>

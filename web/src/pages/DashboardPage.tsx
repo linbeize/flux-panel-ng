@@ -165,14 +165,14 @@ export const DashboardPage: React.FC<Props> = ({ topbar, onNavigate }) => {
             </div>
           </div>
 
-          <form onSubmit={handleRedeem} className="flex items-center gap-2">
+          <form onSubmit={handleRedeem} className="flex items-center gap-2 w-full sm:w-auto">
             <input
               value={redeemCode}
               onChange={(e) => setRedeemCode(e.target.value)}
-              placeholder="输兑换码"
-              className="af-input !h-[32px] w-44 mono uppercase text-[12px]"
+              placeholder="输入兑换码"
+              className="af-input !h-[32px] flex-1 sm:w-44 mono uppercase text-[12px]"
             />
-            <button type="submit" disabled={redeeming} className="af-btn af-btn-lime af-btn-sm">
+            <button type="submit" disabled={redeeming} className="af-btn af-btn-lime af-btn-sm shrink-0">
               {redeeming ? '兑换中...' : '兑换'}
             </button>
           </form>
@@ -454,11 +454,11 @@ export const DashboardPage: React.FC<Props> = ({ topbar, onNavigate }) => {
                     {formatBytes(userUsed)} / {userLimit > 0 ? formatBytes(userLimit) : '不限'}
                   </span>
                   <span className="text-[11.5px]" style={{ color: 'var(--text-faint)' }}>
-                    {userLimit > 0 && userLimit > userUsed ? `剩余 ${formatBytes(userLimit - userUsed)}` : ''}
+                    {userLimit > 0 ? (userLimit > userUsed ? `剩余 ${formatBytes(userLimit - userUsed)}` : '已用尽') : '不限配额'}
                   </span>
                 </div>
                 <div className="af-bar-seg">
-                  <div className="af-bar-seg-fill" style={{ width: `${userLimit > 0 ? quotaPct : 100}%` }} />
+                  <div className="af-bar-seg-fill" style={{ width: `${userLimit > 0 ? quotaPct : 0}%` }} />
                 </div>
                 <div className="flex justify-between text-[11.5px] mono tnum" style={{ color: 'var(--text-faint)' }}>
                   <span>入站 {formatBytes(stats?.user_in_flow || 0)}</span>

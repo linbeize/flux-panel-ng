@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Megaphone, Pin, Plus, Trash2 } from 'lucide-react';
 import { apiFetch } from '../api';
+import { confirmDialog, toast } from '../components/Feedback';
 import { Modal } from '../components/Modal';
 import { Topbar } from '../components/Topbar';
 import { Announcement } from '../types';
@@ -53,6 +54,7 @@ export const AnnouncementsPage: React.FC<Props> = ({ isAdmin, topbar }) => {
       setTitle('');
       setContent('');
       setPinned(false);
+      toast('公告已发布', 'ok');
       await load();
     } catch (err: any) {
       setError(err.message);
@@ -60,9 +62,16 @@ export const AnnouncementsPage: React.FC<Props> = ({ isAdmin, topbar }) => {
   };
 
   const handleDelete = async (id: number) => {
-    if (!confirm('确认删除该公告？')) return;
+    const ok = await confirmDialog({
+      title: '删除公告',
+      message: '确认删除该系统公告？',
+      confirmText: '确认删除',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await apiFetch(`/api/v1/announcements/${id}`, { method: 'DELETE' });
+      toast('公告已删除', 'ok');
       await load();
     } catch (err: any) {
       setError(err.message);

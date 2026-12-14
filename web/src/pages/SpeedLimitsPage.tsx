@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { apiFetch } from '../api';
+import { confirmDialog, toast } from '../components/Feedback';
 import { Modal } from '../components/Modal';
 import { Topbar } from '../components/Topbar';
 import { SpeedLimit } from '../types';
@@ -44,6 +45,7 @@ export const SpeedLimitsPage: React.FC<Props> = ({ topbar }) => {
       });
       setOpen(false);
       setName('');
+      toast('限速策略已创建', 'ok');
       await load();
     } catch (err: any) {
       setError(err.message);
@@ -51,8 +53,16 @@ export const SpeedLimitsPage: React.FC<Props> = ({ topbar }) => {
   };
 
   const handleDelete = async (id: number) => {
+    const ok = await confirmDialog({
+      title: '删除限速策略',
+      message: '确认删除该限速策略？',
+      confirmText: '确认删除',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await apiFetch(`/api/v1/speed-limits/${id}`, { method: 'DELETE' });
+      toast('限速策略已删除', 'ok');
       await load();
     } catch (err: any) {
       setError(err.message);

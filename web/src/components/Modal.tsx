@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
@@ -17,10 +17,24 @@ export const Modal: React.FC<ModalProps> = ({
   children,
   maxWidth = 'max-w-lg',
 }) => {
+  useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open, onClose]);
+
   if (!open) return null;
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 af-overlay-enter"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 af-overlay-enter"
       style={{
         background: 'rgba(15, 23, 42, 0.48)',
         backdropFilter: 'blur(2px)',
@@ -61,7 +75,7 @@ export const Modal: React.FC<ModalProps> = ({
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="p-5 max-h-[82vh] overflow-y-auto">{children}</div>
+        <div className="p-5 max-h-[82dvh] overflow-y-auto">{children}</div>
       </div>
     </div>,
     document.body

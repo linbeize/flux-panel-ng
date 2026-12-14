@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Copy, Plus, Shield, Ticket, Trash2 } from 'lucide-react';
 import { apiFetch, formatBytes } from '../api';
+import { confirmDialog, toast } from '../components/Feedback';
 import { Modal } from '../components/Modal';
 import { Select } from '../components/Select';
 import { Topbar } from '../components/Topbar';
@@ -86,6 +87,7 @@ export const UsersPage: React.FC<Props> = ({ topbar }) => {
       setCreateOpen(false);
       setUsername('');
       setPassword('');
+      toast('子用户已创建', 'ok');
       await load();
     } catch (err: any) {
       setError(err.message);
@@ -108,6 +110,7 @@ export const UsersPage: React.FC<Props> = ({ topbar }) => {
         }),
       });
       setGrantOpen(false);
+      toast('节点权限已授权', 'ok');
       await load();
     } catch (err: any) {
       setError(err.message);
@@ -115,9 +118,16 @@ export const UsersPage: React.FC<Props> = ({ topbar }) => {
   };
 
   const handleDeleteUser = async (id: number) => {
-    if (!confirm('确认删除该用户及其所有转发规则？')) return;
+    const ok = await confirmDialog({
+      title: '删除用户',
+      message: '确认删除该用户及其所有转发规则？此操作不可恢复。',
+      confirmText: '确认删除',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await apiFetch(`/api/v1/users/${id}`, { method: 'DELETE' });
+      toast('用户已删除', 'ok');
       await load();
     } catch (err: any) {
       setError(err.message);
@@ -127,6 +137,7 @@ export const UsersPage: React.FC<Props> = ({ topbar }) => {
   const handleRevokeUT = async (id: number) => {
     try {
       await apiFetch(`/api/v1/user-nodes/${id}`, { method: 'DELETE' });
+      toast('已收回节点授权', 'ok');
       await load();
     } catch (err: any) {
       setError(err.message);
@@ -149,6 +160,7 @@ export const UsersPage: React.FC<Props> = ({ topbar }) => {
         }),
       });
       setGenOpen(false);
+      toast('兑换码已生成', 'ok');
       await load();
     } catch (err: any) {
       setError(err.message);
@@ -158,6 +170,7 @@ export const UsersPage: React.FC<Props> = ({ topbar }) => {
   const handleDeleteCode = async (id: number) => {
     try {
       await apiFetch(`/api/v1/redeem-codes/${id}`, { method: 'DELETE' });
+      toast('兑换码已删除', 'ok');
       await load();
     } catch (err: any) {
       setError(err.message);
@@ -167,6 +180,7 @@ export const UsersPage: React.FC<Props> = ({ topbar }) => {
   const copyCode = (code: string) => {
     navigator.clipboard.writeText(code);
     setCopiedCode(code);
+    toast('兑换码已复制', 'ok');
     setTimeout(() => setCopiedCode(''), 1200);
   };
 
@@ -176,31 +190,32 @@ export const UsersPage: React.FC<Props> = ({ topbar }) => {
         title="用户与兑换码"
         subtitle="管理子用户账号配额、节点权限以及批量生成套餐兑换码"
         actions={
-          <div className="flex items-center gap-2">
-            <div className="af-seg">
-              <button onClick={() => setSubTab('users')} className={subTab === 'users' ? 'active' : ''}>
-                用户列表
-              </button>
-              <button onClick={() => setSubTab('redeem')} className={subTab === 'redeem' ? 'active' : ''}>
-                兑换码
-              </button>
-            </div>
-            {subTab === 'users' ? (
-              <button onClick={() => setCreateOpen(true)} className="af-btn af-btn-lime">
-                <Plus className="h-3.5 w-3.5" /> 新建用户
-              </button>
-            ) : (
-              <button onClick={() => setGenOpen(true)} className="af-btn af-btn-lime">
-                <Ticket className="h-3.5 w-3.5" /> 生成兑换码
-              </button>
-            )}
-          </div>
+          subTab === 'users' ? (
+            <button onClick={() => setCreateOpen(true)} className="af-btn af-btn-lime">
+              <Plus className="h-3.5 w-3.5" /> 新建用户
+            </button>
+          ) : (
+            <button onClick={() => setGenOpen(true)} className="af-btn af-btn-lime">
+              <Ticket className="h-3.5 w-3.5" /> 生成兑换码
+            </button>
+          )
         }
         {...topbar}
       />
 
-      <main className="flex-1 px-5 md:px-10 py-6 space-y-4 max-w-[1760px] w-full mx-auto">
+      <main className="flex-1 px-3.5 sm:px-5 md:px-10 py-5 md:py-6 space-y-4 max-w-[1760px] w-full mx-auto">
         {error && <div className="af-alert err">{error}</div>}
+
+        <div className="flex items-center justify-between gap-3">
+          <div className="af-seg">
+            <button onClick={() => setSubTab('users')} className={subTab === 'users' ? 'active' : ''}>
+              用户列表 ({users.length})
+            </button>
+            <button onClick={() => setSubTab('redeem')} className={subTab === 'redeem' ? 'active' : ''}>
+              兑换码 ({codes.length})
+            </button>
+          </div>
+        </div>
 
         {subTab === 'users' ? (
           <div className="af-table-wrap">
@@ -255,7 +270,11 @@ export const UsersPage: React.FC<Props> = ({ topbar }) => {
                         </div>
                       </td>
                       <td className="text-right whitespace-nowrap">
-                        {u.role !== 0 && (
+                        {u.role === 0 ? (
+                          <span className="mono text-[12px]" style={{ color: 'var(--text-faint)' }}>
+                            —
+                          </span>
+                        ) : (
                           <div className="inline-flex items-center gap-1">
                             <button
                               onClick={() => {

@@ -3,6 +3,7 @@
 /* Default Skin: 极简蓝 (blue) — Vercel / Linear SaaS Style */
 :root,
 html[data-skin="blue"] {
+  color-scheme: light;
   --font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   --mono: "SF Mono", ui-monospace, "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, monospace;
 
@@ -612,10 +613,14 @@ html[data-skin="graphite"][data-theme="dark"] {
     color: var(--text);
   }
 
+html[data-theme="dark"] {
+  color-scheme: dark;
+}
+
   .af-dot {
     width: 6px;
     height: 6px;
-    border-radius: 1px;
+    border-radius: 9999px;
     background: currentColor;
     flex-shrink: 0;
   }
@@ -881,7 +886,29 @@ html[data-skin="graphite"][data-theme="dark"] {
 /* Only reveal loaders that stay on screen > 200ms, so fast navigations don't flash a spinner */
 .af-delayed { animation: af-delayed-show 0.2s linear both; }
 
-html { scrollbar-gutter: stable; }
+html {
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-faint);
+}
 .af-overlay-enter { animation: af-fade-in 0.15s ease-out both; }
 .af-modal-enter { animation: af-modal-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 

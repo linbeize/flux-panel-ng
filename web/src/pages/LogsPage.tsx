@@ -34,15 +34,17 @@ export const LogsPage: React.FC<Props> = ({ topbar }) => {
   const [logs, setLogs] = useState<AuditLogItem[]>([]);
   const [loading, setLoading] = useState(false);
 
-  const load = async (cat = category) => {
+  const load = async (cat = category, resetFilters = false) => {
     setLoading(true);
     try {
       const qs = new URLSearchParams();
       qs.set('category', cat);
-      if (from) qs.set('from', from);
-      if (to) qs.set('to', to);
-      if (action) qs.set('action', action);
-      if (ip) qs.set('ip', ip);
+      if (!resetFilters) {
+        if (from) qs.set('from', from);
+        if (to) qs.set('to', to);
+        if (action) qs.set('action', action);
+        if (ip) qs.set('ip', ip);
+      }
       const data = await apiFetch<AuditLogItem[]>(`/api/v1/logs?${qs.toString()}`);
       setLogs(data || []);
     } finally {
@@ -64,32 +66,36 @@ export const LogsPage: React.FC<Props> = ({ topbar }) => {
       <Topbar
         title="日志"
         subtitle="账号登录、规则变更审计记录与连通性诊断历史"
-        actions={
-          <div className="flex items-center gap-2">
-            <div className="af-seg">
-              <button
-                onClick={() => setCategory('audit')}
-                className={category === 'audit' ? 'active' : ''}
-              >
-                操作日志
-              </button>
-              <button
-                onClick={() => setCategory('conn')}
-                className={category === 'conn' ? 'active' : ''}
-              >
-                连接日志
-              </button>
-            </div>
-            <button onClick={() => setShowIP((v) => !v)} className="af-btn af-btn-outline">
-              {showIP ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-              <span className="hidden sm:inline">{showIP ? '隐藏 IP' : '显示 IP'}</span>
-            </button>
-          </div>
-        }
         {...topbar}
       />
 
-      <main className="flex-1 px-5 md:px-10 py-6 space-y-4 max-w-[1760px] w-full mx-auto">
+      <main className="flex-1 px-3.5 sm:px-5 md:px-10 py-5 md:py-6 space-y-4 max-w-[1760px] w-full mx-auto">
+        {/* Toolbar: Category & IP Toggle */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="af-seg">
+            <button
+              onClick={() => setCategory('audit')}
+              className={category === 'audit' ? 'active' : ''}
+            >
+              操作日志
+            </button>
+            <button
+              onClick={() => setCategory('conn')}
+              className={category === 'conn' ? 'active' : ''}
+            >
+              连接日志
+            </button>
+          </div>
+          <button
+            onClick={() => setShowIP((v) => !v)}
+            aria-label={showIP ? '隐藏 IP' : '显示 IP'}
+            className="af-btn af-btn-outline af-btn-sm"
+          >
+            {showIP ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+            <span>{showIP ? '隐藏 IP' : '显示 IP'}</span>
+          </button>
+        </div>
+
         {/* Filter Card */}
         <form onSubmit={handleSearch} className="af-card p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_1fr_auto] gap-3 items-end">
           <div>
@@ -130,9 +136,24 @@ export const LogsPage: React.FC<Props> = ({ topbar }) => {
               className="af-input mono text-[12.5px]"
             />
           </div>
-          <button type="submit" disabled={loading} className="af-btn af-btn-lime !h-[38px]">
-            {loading ? <><Spinner size="sm" /> 查询中</> : '查询'}
-          </button>
+          <div className="flex items-center gap-2">
+            <button type="submit" disabled={loading} className="af-btn af-btn-lime !h-[38px]">
+              {loading ? <><Spinner size="sm" /> 查询中</> : '查询'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setFrom('');
+                setTo('');
+                setAction('');
+                setIP('');
+                void load(category, true);
+              }}
+              className="af-btn af-btn-outline !h-[38px]"
+            >
+              重置
+            </button>
+          </div>
         </form>
 
         {/* Dense Log Table */}
@@ -150,7 +171,7 @@ export const LogsPage: React.FC<Props> = ({ topbar }) => {
             </thead>
             <tbody>
               {logs.map((l) => (
-                <tr key={l.id} className="rs-ok">
+                <tr key={l.id}>
                   <td className="mono text-[11.5px] tnum whitespace-nowrap" style={{ color: 'var(--text-faint)' }}>
                     {new Date(l.created_at).toLocaleString()}
                   </td>
@@ -167,7 +188,6 @@ export const LogsPage: React.FC<Props> = ({ topbar }) => {
                   </td>
                 </tr>
               ))}
-              {loading && logs.length === 0 && <TableSkeleton cols={6} />}
               {loading && logs.length === 0 && <TableSkeleton cols={6} />}
               {!loading && logs.length === 0 && (
                 <tr>
