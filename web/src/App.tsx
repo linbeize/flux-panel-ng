@@ -234,8 +234,8 @@ export const App: React.FC = () => {
       )}
 
       {/* Left Sticky Sidebar */}
-      <aside className={`af-sidebar fixed inset-y-0 left-0 z-40 md:sticky md:top-0 h-screen flex flex-col justify-between ${mobileMenu ? 'open' : ''}`}>
-        <div className="overflow-y-auto">
+      <aside className={`af-sidebar fixed inset-y-0 left-0 z-40 md:sticky md:top-0 h-[100dvh] max-h-[100dvh] md:h-screen md:max-h-none flex flex-col justify-between ${mobileMenu ? 'open' : ''}`}>
+        <div className="flex-1 min-h-0 overflow-y-auto">
           <div className="af-sidebar-brand flex items-center gap-3 px-4 py-4">
             <div
               className="w-[36px] h-[36px] shrink-0 flex items-center justify-center"
@@ -259,7 +259,7 @@ export const App: React.FC = () => {
         </div>
 
         {/* Sidebar Footer: User & Settings */}
-        <div className="af-sidebar-divider p-3 shrink-0">
+        <div className="af-sidebar-divider p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shrink-0">
           <div className="flex items-center justify-between gap-2 px-0.5">
             <div className="flex items-center gap-2.5 min-w-0">
               <div
