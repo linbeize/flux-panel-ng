@@ -472,3 +472,101 @@ func TestFECTunnelExitReleasesTargetConnectionAfterEntryGoesAway(t *testing.T) {
 		t.Fatal("exit node never released its TCP connection to the target (leak)")
 	}
 }
+
+type stubReadyEngine struct{ name string }
+
+func (s *stubReadyEngine) Name() string                                   { return s.name }
+func (s *stubReadyEngine) Available() (bool, string)                      { return true, "ok" }
+func (s *stubReadyEngine) Apply(protocol.ForwardRule) error               { return nil }
+func (s *stubReadyEngine) Delete(int64) error                             { return nil }
+func (s *stubReadyEngine) Sync([]protocol.ForwardRule) error              { return nil }
+func (s *stubReadyEngine) CollectStats() (map[int64]TrafficDelta, error)  { return nil, nil }
+func (s *stubReadyEngine) Close() error                                   { return nil }
+
+func TestManagerAutoDispatchesIPv6TargetToUserspace(t *testing.T) {
+	tc := NewTCShaper()
+	mgr := NewManager(&stubReadyEngine{name: protocol.EngineNftables}, NewUserspaceEngine(), NewEBPFEngine(), tc)
+	defer mgr.Close()
+
+	// IPv4 target with engine=auto prefers nftables when ready.
+	v4Eng, err := mgr.ResolveEngine(protocol.ForwardRule{
+		ID:         1,
+		Engine:     protocol.EngineAuto,
+		TargetAddr: "1.1.1.1:80",
+	})
+	if err != nil || v4Eng != protocol.EngineNftables {
+		t.Fatalf("expected nftables for IPv4 auto, got %q err=%v", v4Eng, err)
+	}
+
+	// Literal IPv6 target with engine=auto routes to dual-stack userspace.
+	v6Eng, err := mgr.ResolveEngine(protocol.ForwardRule{
+		ID:         2,
+		Engine:     protocol.EngineAuto,
+		TargetAddr: "[2605:6f06:2000:80::11]:22",
+	})
+	if err != nil || v6Eng != protocol.EngineUserspace {
+		t.Fatalf("expected userspace for IPv6 auto, got %q err=%v", v6Eng, err)
+	}
+}
+
+func TestUserspaceDualStackIPv4AndIPv6ToIPv6Target(t *testing.T) {
+	ln, err := net.Listen("tcp", "[::1]:0")
+	if err != nil {
+		t.Skipf("IPv6 loopback unavailable: %v", err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(conn net.Conn) {
+				defer conn.Close()
+				_, _ = io.Copy(conn, conn)
+			}(c)
+		}
+	}()
+
+	eng := NewUserspaceEngine()
+	defer eng.Close()
+
+	inPort := reserveFreeTCPPort(t)
+	if err := eng.Apply(protocol.ForwardRule{
+		ID:         601,
+		Name:       "dualstack-to-v6",
+		Engine:     protocol.EngineUserspace,
+		Protocol:   "tcp",
+		TunnelType: protocol.TunnelTypePortForward,
+		Role:       protocol.RoleDirect,
+		ListenAddr: "0.0.0.0",
+		InPort:     inPort,
+		TargetAddr: ln.Addr().String(),
+	}); err != nil {
+		t.Fatalf("Apply dual-stack forward: %v", err)
+	}
+
+	for _, clientAddr := range []string{
+		fmt.Sprintf("127.0.0.1:%d", inPort),
+		fmt.Sprintf("[::1]:%d", inPort),
+	} {
+		conn, err := net.DialTimeout("tcp", clientAddr, 2*time.Second)
+		if err != nil {
+			t.Fatalf("dial %s: %v", clientAddr, err)
+		}
+		msg := []byte("dualstack-to-ipv6-" + clientAddr)
+		if _, err := conn.Write(msg); err != nil {
+			_ = conn.Close()
+			t.Fatalf("write %s: %v", clientAddr, err)
+		}
+		buf := make([]byte, len(msg))
+		if _, err := io.ReadFull(conn, buf); err != nil {
+			_ = conn.Close()
+			t.Fatalf("read %s: %v", clientAddr, err)
+		}
+		_ = conn.Close()
+		if !bytes.Equal(buf, msg) {
+			t.Fatalf("mismatch on %s: got %q", clientAddr, buf)
+		}
+	}
+}

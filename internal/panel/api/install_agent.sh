@@ -163,6 +163,8 @@ log "配置内核转发参数 (/etc/sysctl.d/99-flux-agent.conf)..."
 mkdir -p /etc/sysctl.d
 cat > /etc/sysctl.d/99-flux-agent.conf <<'EOF'
 net.ipv4.ip_forward = 1
+net.ipv6.conf.all.accept_ra = 2
+net.ipv6.conf.default.accept_ra = 2
 net.ipv6.conf.all.forwarding = 1
 EOF
 sysctl --system >/dev/null 2>&1 || sysctl -p /etc/sysctl.d/99-flux-agent.conf >/dev/null 2>&1 || true

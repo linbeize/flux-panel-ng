@@ -269,15 +269,19 @@ func (e *UserspaceEngine) Close() error {
 	return e.Sync(nil)
 }
 
-func (e *UserspaceEngine) startRunner(ctx context.Context, rr *ruleRunner) error {
-	listenAddr := strings.TrimSpace(rr.rule.ListenAddr)
-	if listenAddr == "" {
-		listenAddr = "0.0.0.0"
+func listenBindAddrs(listenAddr string, port int) (primary, fallback string) {
+	addr := strings.Trim(strings.TrimSpace(listenAddr), "[]")
+	if addr == "" || addr == "0.0.0.0" || addr == "::" {
+		return fmt.Sprintf(":%d", port), fmt.Sprintf("0.0.0.0:%d", port)
 	}
-	bindAddr := net.JoinHostPort(listenAddr, fmt.Sprintf("%d", rr.rule.InPort))
+	return net.JoinHostPort(addr, fmt.Sprintf("%d", port)), ""
+}
+
+func (e *UserspaceEngine) startRunner(ctx context.Context, rr *ruleRunner) error {
+	bindAddr, fallbackAddr := listenBindAddrs(rr.rule.ListenAddr, rr.rule.InPort)
 
 	if rr.rule.TunnelType == protocol.TunnelTypeTLSTunnel && rr.rule.Role == protocol.RoleExit {
-		return e.startTunnelExit(ctx, rr, bindAddr)
+		return e.startTunnelExit(ctx, rr, bindAddr, fallbackAddr)
 	}
 
 	proto := strings.ToLower(strings.TrimSpace(rr.rule.Protocol))
@@ -290,6 +294,9 @@ func (e *UserspaceEngine) startRunner(ctx context.Context, rr *ruleRunner) error
 
 	if wantTCP {
 		ln, err := net.Listen("tcp", bindAddr)
+		if err != nil && fallbackAddr != "" {
+			ln, err = net.Listen("tcp", fallbackAddr)
+		}
 		if err != nil {
 			return fmt.Errorf("listen tcp %s: %w", bindAddr, err)
 		}
@@ -298,6 +305,9 @@ func (e *UserspaceEngine) startRunner(ctx context.Context, rr *ruleRunner) error
 	}
 	if wantUDP {
 		pc, err := net.ListenPacket("udp", bindAddr)
+		if err != nil && fallbackAddr != "" {
+			pc, err = net.ListenPacket("udp", fallbackAddr)
+		}
 		if err != nil {
 			return fmt.Errorf("listen udp %s: %w", bindAddr, err)
 		}
@@ -381,7 +391,7 @@ func fecBlockCrypt(rr *ruleRunner) (kcp.BlockCrypt, error) {
 	return kcp.NewAESBlockCrypt(rr.secretHash[:])
 }
 
-func (e *UserspaceEngine) startTunnelExit(ctx context.Context, rr *ruleRunner, bindAddr string) error {
+func (e *UserspaceEngine) startTunnelExit(ctx context.Context, rr *ruleRunner, bindAddr, fallbackAddr string) error {
 	var ln net.Listener
 	var err error
 	if rr.rule.FECEnabled {
@@ -391,6 +401,9 @@ func (e *UserspaceEngine) startTunnelExit(ctx context.Context, rr *ruleRunner, b
 		}
 		dataShards, parityShards := fecShardCounts(rr.rule)
 		ln, err = kcp.ListenWithOptions(bindAddr, block, dataShards, parityShards)
+		if err != nil && fallbackAddr != "" {
+			ln, err = kcp.ListenWithOptions(fallbackAddr, block, dataShards, parityShards)
+		}
 		if err != nil {
 			return fmt.Errorf("listen kcp+fec %s: %w", bindAddr, err)
 		}
@@ -404,6 +417,9 @@ func (e *UserspaceEngine) startTunnelExit(ctx context.Context, rr *ruleRunner, b
 			MinVersion:   tls.VersionTLS12,
 		}
 		ln, err = tls.Listen("tcp", bindAddr, tlsCfg)
+		if err != nil && fallbackAddr != "" {
+			ln, err = tls.Listen("tcp", fallbackAddr, tlsCfg)
+		}
 		if err != nil {
 			return fmt.Errorf("listen tls %s: %w", bindAddr, err)
 		}

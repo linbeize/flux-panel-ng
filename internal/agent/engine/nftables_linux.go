@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -68,6 +69,18 @@ func (e *NftablesEngine) Available() (bool, string) {
 func ensureIPForwarding(needV6 bool) {
 	_ = os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1\n"), 0644)
 	if needV6 {
+		// Preserve SLAAC default route on VPSes where Router Advertisements set IPv6 gateway
+		// (Linux drops RA routes when forwarding=1 unless accept_ra=2).
+		_ = os.WriteFile("/proc/sys/net/ipv6/conf/all/accept_ra", []byte("2\n"), 0644)
+		_ = os.WriteFile("/proc/sys/net/ipv6/conf/default/accept_ra", []byte("2\n"), 0644)
+		if matches, err := filepath.Glob("/proc/sys/net/ipv6/conf/*/accept_ra"); err == nil {
+			for _, p := range matches {
+				if strings.Contains(p, "/lo/") {
+					continue
+				}
+				_ = os.WriteFile(p, []byte("2\n"), 0644)
+			}
+		}
 		_ = os.WriteFile("/proc/sys/net/ipv6/conf/all/forwarding", []byte("1\n"), 0644)
 	}
 }
@@ -165,6 +178,12 @@ func resolveFirstTarget(raw string) (resolvedTarget, error) {
 			return resolvedTarget{}, fmt.Errorf("resolve target %q: %w", host, err)
 		}
 		ip = ips[0]
+		for _, cand := range ips {
+			if cand.To4() != nil {
+				ip = cand
+				break
+			}
+		}
 	}
 	if ip4 := ip.To4(); ip4 != nil {
 		return resolvedTarget{ip: ip4, port: uint16(portNum), isV6: false}, nil

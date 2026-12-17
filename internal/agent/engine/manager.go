@@ -1,8 +1,10 @@
 package engine
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"sync"
 	"time"
@@ -88,12 +90,49 @@ func (m *Manager) ProbeCapabilities() Capabilities {
 	return caps
 }
 
+// isIPv6OnlyTarget reports whether the first target endpoint has only IPv6
+// addresses (either a literal IPv6 address or a domain with AAAA and no A).
+// Linux nftables DNAT cannot translate IPv4 ingress to an IPv6 target, so
+// engine=auto routes those rules to the dual-stack userspace engine.
+func isIPv6OnlyTarget(raw string) bool {
+	first := strings.TrimSpace(strings.Split(raw, ",")[0])
+	if first == "" {
+		return false
+	}
+	host, _, err := net.SplitHostPort(first)
+	if err != nil {
+		return false
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.To4() == nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	addrs, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if err != nil || len(addrs) == 0 {
+		return false
+	}
+	hasV6 := false
+	for _, a := range addrs {
+		if a.IP.To4() != nil {
+			return false
+		}
+		if a.IP.To16() != nil {
+			hasV6 = true
+		}
+	}
+	return hasV6
+}
+
 // ResolveEngine selects the concrete engine name for a rule.
 func (m *Manager) ResolveEngine(rule protocol.ForwardRule) (string, error) {
 	req := strings.ToLower(strings.TrimSpace(rule.Engine))
 	if req == "" || req == protocol.EngineAuto {
 		// Encrypted TLS tunnels always require userspace framing.
 		if rule.TunnelType == protocol.TunnelTypeTLSTunnel {
+			return protocol.EngineUserspace, nil
+		}
+		if isIPv6OnlyTarget(rule.TargetAddr) {
 			return protocol.EngineUserspace, nil
 		}
 		if nft, ok := m.engines[protocol.EngineNftables]; ok {
